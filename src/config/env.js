@@ -5,4 +5,19 @@ export const ENV = {
   PORT: process.env.PORT || 5000,
   MONGO_URI: process.env.MONGO_URI,
   GOOGLE_MAPS_API_KEY: process.env.GOOGLE_MAPS_API_KEY,
+  AI_API_KEY: process.env.AI_API_KEY,
+  AI_MODEL: process.env.AI_MODEL || "gemini-1.5-flash",
+  WHATSAPP: {
+    TOKEN: process.env.WHATSAPP_ACCESS_TOKEN,
+    PHONE_ID: process.env.WHATSAPP_PHONE_NUMBER_ID,
+    ENABLED: process.env.ENABLE_WHATSAPP_OUTREACH === "true",
+  },
+  SMTP: {
+    HOST: process.env.SMTP_HOST || "smtp.gmail.com",
+    PORT: Number(process.env.SMTP_PORT) || 587,
+    USER: process.env.SMTP_USER,
+    PASS: process.env.SMTP_PASS,
+    FROM_EMAIL: process.env.EMAIL_FROM_ADDRESS || "jitendra@ecurvedigital.in",
+    FROM_NAME: process.env.EMAIL_FROM_NAME || "EcurveDigital",
+  },
 };

@@ -1,15 +1,23 @@
 import { Router } from "express";
-import { getLeads, getCities, getCategories } from "./leads.controller.js";
+import {
+  getLeads,
+  getCities,
+  getCategories,
+  generatePitch,
+  sendBulkOutreachController,
+} from "./leads.controller.js";
 
 const router = Router();
 
-// 1. City Suggestions (GET)
+// 1. Search & Suggestions
 router.get("/cities", getCities);
-
-// 2. Category Suggestions (GET)
 router.get("/categories", getCategories);
-
-// 3. Business Leads Search (POST)
 router.post("/search", getLeads);
+
+// 2. 🔥 AI Pitch Generation Endpoint
+router.post("/generate-pitch", generatePitch);
+
+// 3. 🔥 Bulk Outreach Endpoint
+router.post("/outreach", sendBulkOutreachController);
 
 export default router;
