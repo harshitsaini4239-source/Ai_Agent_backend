@@ -1,7 +1,27 @@
 import axios from "axios";
 import { ENV } from "../../config/env.js";
 
-// Place ka phone aur website nikalne ke liye helper
+// 1. Google Places Autocomplete API (Live City Suggestions)
+export const getCitySuggestions = async (input) => {
+  if (!input || input.trim() === "") return [];
+
+  try {
+    const url = `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(input)}&types=(cities)&key=${ENV.GOOGLE_MAPS_API_KEY}`;
+    const res = await axios.get(url);
+    const predictions = res.data?.predictions || [];
+
+    // Clean format me return karenge
+    return predictions.map((item) => ({
+      full_name: item.description, // e.g. "Meerut, Uttar Pradesh, India"
+      city: item.structured_formatting?.main_text || item.description, // e.g. "Meerut"
+    }));
+  } catch (err) {
+    console.error("City Autocomplete Error:", err.message);
+    return [];
+  }
+};
+
+// 2. Place details helper
 const getPlaceDetails = async (placeId) => {
   try {
     const url = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=formatted_phone_number,website&key=${ENV.GOOGLE_MAPS_API_KEY}`;
@@ -12,7 +32,7 @@ const getPlaceDetails = async (placeId) => {
   }
 };
 
-// Google Places TextSearch function
+// 3. Search businesses function
 export const searchGooglePlaces = async (city, category) => {
   try {
     const query = `${category} in ${city}`;
@@ -23,7 +43,6 @@ export const searchGooglePlaces = async (city, category) => {
 
     if (results.length === 0) return [];
 
-    // Top 8 businesses ka phone aur details fetch
     const leads = await Promise.all(
       results.slice(0, 8).map(async (place) => {
         const details = await getPlaceDetails(place.place_id);
