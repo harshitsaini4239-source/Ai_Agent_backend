@@ -96,51 +96,59 @@ export const sendBulkOutreachController = async (req, res) => {
     if (!Array.isArray(leads) || leads.length === 0) {
       return res.status(400).json({
         success: false,
-        message: "Leads array is required and cannot be empty",
+        message: "No leads selected",
       });
     }
 
-    const results = [];
-
-    for (const lead of leads) {
-      const recipientPhone = lead.phone || lead;
-      const recipientEmail = lead.email;
-      const companyName = lead.name || "Business Owner";
-
-      // Template variable replace (agar koi ho)
-      const customizedMessage = (message || "")
-        .replace(/{{name}}/g, companyName)
-        .replace(/{{company}}/g, companyName);
-
-      if (channel === "whatsapp" && recipientPhone) {
-        const sendResult = await sendWhatsAppMessage(
-          recipientPhone,
-          customizedMessage,
+    // 🔥 FIX 1: Filter out leads jinki email valid nahi hai
+    const validLeads = leads.filter((lead) => {
+      if (channel === "email") {
+        return (
+          lead.email &&
+          lead.email !== "Not Available" &&
+          lead.email.includes("@")
         );
-        results.push({
-          recipient: recipientPhone,
-          channel: "whatsapp",
-          ...sendResult,
-        });
-      } else if (channel === "email" && recipientEmail) {
-        const sendResult = await sendEmailMessage(
-          recipientEmail,
-          templateName || "Strategic Partnership - ECURVE AI",
-          customizedMessage,
-        );
-        results.push({
-          recipient: recipientEmail,
-          channel: "email",
-          ...sendResult,
-        });
-      } else {
-        results.push({
-          recipient: recipientPhone || recipientEmail,
-          success: false,
-          error: "Valid phone or email missing for lead",
-        });
       }
+      if (channel === "whatsapp") {
+        return lead.phone && lead.phone !== "Not Available";
+      }
+      return true;
+    });
+
+    if (validLeads.length === 0) {
+      return res.status(200).json({
+        success: false,
+        message: `In leads ke paas koi valid ${channel} contact nahi mila.`,
+        processed: 0,
+        details: [],
+      });
     }
+
+    // 🔥 FIX 2: Parallel execution (Saare mails ek sath 2 second me chale jayenge, no timeout)
+    const results = await Promise.all(
+      validLeads.map(async (lead) => {
+        const companyName = lead.name || "Business Owner";
+        const customizedMessage = (message || "")
+          .replace(/\{name\}/g, companyName)
+          .replace(/\{category\}/g, lead.category || "")
+          .replace(/\{rating\}/g, lead.rating || "4.8");
+
+        if (channel === "email") {
+          const sendResult = await sendEmailMessage(
+            lead.email,
+            templateName || "Strategic Partnership - ECURVE AI",
+            customizedMessage,
+          );
+          return { recipient: lead.email, channel: "email", ...sendResult };
+        } else {
+          const sendResult = await sendWhatsAppMessage(
+            lead.phone,
+            customizedMessage,
+          );
+          return { recipient: lead.phone, channel: "whatsapp", ...sendResult };
+        }
+      }),
+    );
 
     return res.status(200).json({
       success: true,
@@ -149,6 +157,7 @@ export const sendBulkOutreachController = async (req, res) => {
       details: results,
     });
   } catch (err) {
+    console.error("Outreach Controller Crash Error:", err.message);
     return res.status(500).json({ success: false, message: err.message });
   }
 };
