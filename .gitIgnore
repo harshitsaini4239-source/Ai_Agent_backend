@@ -1,0 +1,29 @@
+# 1. Dependencies (Ye bohot heavy hoti hain, push nahi karni)
+node_modules/
+
+# 2. Environment variables / Secrets (Pass DB URI, Redis keys secure rakhne ke liye)
+.env
+.env.local
+.env.*.local
+.env.production
+.env.development
+
+# 3. Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# 4. OS & System generated files
+.DS_Store
+Thumbs.db
+
+# 5. IDE / Editor settings (Optional)
+.vscode/
+.idea/
+
+# 6. Build / Temporary files (agar TypeScript ya build tool use karo aage chal kar)
+dist/
+build/
+coverage/
