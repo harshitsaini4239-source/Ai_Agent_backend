@@ -22,7 +22,7 @@ const CATEGORIES_LIST = [
 ];
 
 // =========================================================================
-// 1. City Suggestions API (Google Places Autocomplete)
+// 1. City Suggestions API
 // =========================================================================
 export const getCities = async (req, res) => {
   try {
@@ -54,7 +54,7 @@ export const getCategories = async (req, res) => {
 };
 
 // =========================================================================
-// 3. Lead Search API (Google Places + Website Scraping + MongoDB)
+// 3. Lead Search API
 // =========================================================================
 export const getLeads = async (req, res) => {
   try {
@@ -71,7 +71,7 @@ export const getLeads = async (req, res) => {
 };
 
 // =========================================================================
-// 4. Gemini AI Pitch Generator API
+// 4. 🔥 Missing Function Added: Gemini AI Pitch Generator API
 // =========================================================================
 export const generatePitch = async (req, res) => {
   try {
@@ -92,18 +92,18 @@ export const generatePitch = async (req, res) => {
 };
 
 // =========================================================================
-// 5. 🔥 Bulk Outreach Controller (Handles File Upload + Form-data + JSON)
+// 5. Bulk Outreach Controller (Multer PC Photo + WhatsApp + Email)
 // =========================================================================
 export const sendBulkOutreachController = async (req, res) => {
   try {
     let {
       leads,
-      channel = "whatsapp",
+      channel = "email",
       message = "",
       templateName = "ECURVE AI Outreach",
     } = req.body;
 
-    // Form-data mein leads agar string bankar aayi hai toh parse karein
+    // Form-data parsing
     let parsedLeads = [];
     if (typeof leads === "string") {
       try {
@@ -122,10 +122,19 @@ export const sendBulkOutreachController = async (req, res) => {
       });
     }
 
-    // Computer se upload hui photo file (Multer se aayi)
+    // Computer se aayi hui photo file (Multer)
     const bannerFile = req.file || null;
+    console.log(`\n======================================================`);
+    console.log(
+      `📁 [PC Image Status]:`,
+      bannerFile ? `YES (${bannerFile.originalname})` : `NO IMAGE FILE FOUND`,
+    );
+    console.log(
+      `📢 [Channel]: ${channel} | Leads count: ${parsedLeads.length}`,
+    );
+    console.log(`======================================================\n`);
 
-    // 1. Contact Validation Check
+    // Contact filter
     const validLeads = parsedLeads.filter((lead) => {
       const hasEmail =
         lead.email &&
@@ -148,16 +157,11 @@ export const sendBulkOutreachController = async (req, res) => {
       });
     }
 
-    console.log(
-      `🚀 [OUTREACH START] Sending to ${validLeads.length} leads via channel: ${channel}`,
-    );
-
-    // 2. Parallel Dispatch (All leads process concurrently)
+    // Parallel Dispatch
     const results = await Promise.all(
       validLeads.map(async (lead) => {
         const companyName = lead.name || "Business Partner";
 
-        // Smart Template Replacement
         const customizedMessage = (message || "")
           .replace(/\{name\}|\{\{name\}\}|\{Business Name\}/gi, companyName)
           .replace(/\{category\}|\{\{category\}\}/gi, lead.category || "")
@@ -168,7 +172,7 @@ export const sendBulkOutreachController = async (req, res) => {
           channels: {},
         };
 
-        // --- EMAIL OUTREACH (With Uploaded Photo File) ---
+        // EMAIL OUTREACH (Passing bannerFile)
         if (
           (channel === "email" || channel === "both") &&
           lead.email &&
@@ -179,7 +183,7 @@ export const sendBulkOutreachController = async (req, res) => {
               lead.email,
               templateName || "Strategic Partnership - ECURVE AI",
               customizedMessage,
-              bannerFile, // 👈 Computer se upload hui file pass ho rahi hai
+              bannerFile,
             );
             leadResult.channels.email = emailRes;
           } catch (err) {
@@ -187,7 +191,7 @@ export const sendBulkOutreachController = async (req, res) => {
           }
         }
 
-        // --- WHATSAPP OUTREACH ---
+        // WHATSAPP OUTREACH
         if (
           (channel === "whatsapp" || channel === "both") &&
           lead.phone &&
@@ -209,10 +213,6 @@ export const sendBulkOutreachController = async (req, res) => {
 
         return leadResult;
       }),
-    );
-
-    console.log(
-      `✅ [OUTREACH COMPLETED] Processed ${results.length} leads successfully.`,
     );
 
     return res.status(200).json({
