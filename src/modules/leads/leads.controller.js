@@ -92,26 +92,41 @@ export const generatePitch = async (req, res) => {
 };
 
 // =========================================================================
-// 5. 🔥 Bulk Outreach Controller (Fast, Parallel & No 60s Timeout)
+// 5. 🔥 Bulk Outreach Controller (Handles File Upload + Form-data + JSON)
 // =========================================================================
 export const sendBulkOutreachController = async (req, res) => {
   try {
-    const {
-      leads = [],
+    let {
+      leads,
       channel = "whatsapp",
       message = "",
       templateName = "ECURVE AI Outreach",
     } = req.body;
 
-    if (!Array.isArray(leads) || leads.length === 0) {
+    // Form-data mein leads agar string bankar aayi hai toh parse karein
+    let parsedLeads = [];
+    if (typeof leads === "string") {
+      try {
+        parsedLeads = JSON.parse(leads);
+      } catch (e) {
+        parsedLeads = [];
+      }
+    } else if (Array.isArray(leads)) {
+      parsedLeads = leads;
+    }
+
+    if (!Array.isArray(parsedLeads) || parsedLeads.length === 0) {
       return res.status(400).json({
         success: false,
         message: "No leads selected for outreach",
       });
     }
 
+    // Computer se upload hui photo file (Multer se aayi)
+    const bannerFile = req.file || null;
+
     // 1. Contact Validation Check
-    const validLeads = leads.filter((lead) => {
+    const validLeads = parsedLeads.filter((lead) => {
       const hasEmail =
         lead.email &&
         lead.email !== "Not Available" &&
@@ -124,7 +139,6 @@ export const sendBulkOutreachController = async (req, res) => {
       return true;
     });
 
-    // Agar kisi bhi lead ke paas valid email/phone nahi hai toh turant return karein
     if (validLeads.length === 0) {
       return res.status(200).json({
         success: true,
@@ -138,12 +152,12 @@ export const sendBulkOutreachController = async (req, res) => {
       `🚀 [OUTREACH START] Sending to ${validLeads.length} leads via channel: ${channel}`,
     );
 
-    // 2. Parallel Dispatch (All leads process concurrently in 2-3 seconds!)
+    // 2. Parallel Dispatch (All leads process concurrently)
     const results = await Promise.all(
       validLeads.map(async (lead) => {
         const companyName = lead.name || "Business Partner";
 
-        // Smart Template Replacement ({name}, {{name}}, {Business Name})
+        // Smart Template Replacement
         const customizedMessage = (message || "")
           .replace(/\{name\}|\{\{name\}\}|\{Business Name\}/gi, companyName)
           .replace(/\{category\}|\{\{category\}\}/gi, lead.category || "")
@@ -154,7 +168,7 @@ export const sendBulkOutreachController = async (req, res) => {
           channels: {},
         };
 
-        // --- EMAIL OUTREACH ---
+        // --- EMAIL OUTREACH (With Uploaded Photo File) ---
         if (
           (channel === "email" || channel === "both") &&
           lead.email &&
@@ -165,6 +179,7 @@ export const sendBulkOutreachController = async (req, res) => {
               lead.email,
               templateName || "Strategic Partnership - ECURVE AI",
               customizedMessage,
+              bannerFile, // 👈 Computer se upload hui file pass ho rahi hai
             );
             leadResult.channels.email = emailRes;
           } catch (err) {
