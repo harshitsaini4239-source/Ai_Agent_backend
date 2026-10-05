@@ -37,7 +37,14 @@ export const sendWhatsAppMessage = async (
       to: cleanPhone,
     };
 
-    if (mediaUrl && mediaUrl.startsWith("http")) {
+    // 🔥 Agar message me "hello_world" likhenge toh Meta ki default template jayegi
+    if (message === "hello_world") {
+      payload.type = "template";
+      payload.template = {
+        name: "hello_world",
+        language: { code: "en_US" },
+      };
+    } else if (mediaUrl && mediaUrl.startsWith("http")) {
       payload.type = "image";
       payload.image = {
         link: mediaUrl,
