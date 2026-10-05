@@ -71,7 +71,7 @@ export const getLeads = async (req, res) => {
 };
 
 // =========================================================================
-// 4. 🔥 Missing Function Added: Gemini AI Pitch Generator API
+// 4. Gemini AI Pitch Generator API
 // =========================================================================
 export const generatePitch = async (req, res) => {
   try {
@@ -92,15 +92,17 @@ export const generatePitch = async (req, res) => {
 };
 
 // =========================================================================
-// 5. Bulk Outreach Controller (Multer PC Photo + WhatsApp + Email)
+// 5. Bulk Outreach Controller (Multer PC Photo + WhatsApp Image/Text + Email)
 // =========================================================================
 export const sendBulkOutreachController = async (req, res) => {
   try {
     let {
       leads,
-      channel = "email",
+      channel = "whatsapp",
       message = "",
       templateName = "ECURVE AI Outreach",
+      imageUrl = "", // 👈 WhatsApp Image URL
+      mediaUrl = "", // 👈 Backup WhatsApp Media URL
     } = req.body;
 
     // Form-data parsing
@@ -122,12 +124,18 @@ export const sendBulkOutreachController = async (req, res) => {
       });
     }
 
-    // Computer se aayi hui photo file (Multer)
+    // Computer se aayi hui photo file (Email ke liye Multer)
     const bannerFile = req.file || null;
+    const whatsappMedia = imageUrl || mediaUrl || null; // 👈 WhatsApp image handle karne ke liye
+
     console.log(`\n======================================================`);
     console.log(
-      `📁 [PC Image Status]:`,
+      `📁 [Email PC Image]:`,
       bannerFile ? `YES (${bannerFile.originalname})` : `NO IMAGE FILE FOUND`,
+    );
+    console.log(
+      `📱 [WhatsApp Media Link]:`,
+      whatsappMedia ? `YES (${whatsappMedia})` : `NO`,
     );
     console.log(
       `📢 [Channel]: ${channel} | Leads count: ${parsedLeads.length}`,
@@ -172,7 +180,7 @@ export const sendBulkOutreachController = async (req, res) => {
           channels: {},
         };
 
-        // EMAIL OUTREACH (Passing bannerFile)
+        // --- EMAIL OUTREACH (Passing bannerFile) ---
         if (
           (channel === "email" || channel === "both") &&
           lead.email &&
@@ -191,7 +199,7 @@ export const sendBulkOutreachController = async (req, res) => {
           }
         }
 
-        // WHATSAPP OUTREACH
+        // --- WHATSAPP OUTREACH (Passing whatsappMedia link) ---
         if (
           (channel === "whatsapp" || channel === "both") &&
           lead.phone &&
@@ -201,6 +209,7 @@ export const sendBulkOutreachController = async (req, res) => {
             const waRes = await sendWhatsAppMessage(
               lead.phone,
               customizedMessage,
+              whatsappMedia, // 👈 YAHAN WHATSAPP MEDIA LINK PASS KIYA
             );
             leadResult.channels.whatsapp = waRes;
           } catch (err) {
