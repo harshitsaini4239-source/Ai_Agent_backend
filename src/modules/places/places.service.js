@@ -87,65 +87,61 @@ const scrapeWebsiteEmail = async (websiteUrl) => {
 };
 
 // =========================================================================
-// 🚀 ROBUST PAGINATION (Fetches Page 1, 2, and 3 = Up to 60 Leads)
+// 🌍 FULLY DYNAMIC MULTI-QUERY GENERATOR (Works for ANY City in the World)
 // =========================================================================
 export const searchGooglePlaces = async (city, category) => {
   try {
     let allResults = [];
-    const query = `${category} in ${city}`;
-    let nextToken = null;
-    let pageCount = 0;
-    const maxPages = 3; // Google allows max 3 pages (60 leads total)
 
-    console.log(`\n🔍 [PAGINATION STARTED] Searching: "${query}"...`);
-
-    do {
-      let url = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(
-        query,
-      )}&key=${ENV.GOOGLE_MAPS_API_KEY}`;
-
-      // Agar nextToken hai toh URL sirf token ke sath banega
-      if (nextToken) {
-        url = `https://maps.googleapis.com/maps/api/place/textsearch/json?pagetoken=${nextToken}&key=${ENV.GOOGLE_MAPS_API_KEY}`;
-
-        // ⚠️ Google ka rule: Next page token activate hone mein 3 second leta hai
-        console.log(
-          `⏳ Waiting 3 seconds for Page ${pageCount + 1} token to activate...`,
-        );
-        await delay(3000);
-      }
-
-      const response = await axios.get(url);
-      const data = response.data;
-
-      if (data?.results && data.results.length > 0) {
-        allResults.push(...data.results);
-        console.log(
-          `📍 Page ${pageCount + 1}: Successfully fetched ${data.results.length} leads.`,
-        );
-      }
-
-      // Agle page ka token pakdein
-      nextToken = data?.next_page_token || null;
-      pageCount++;
-    } while (nextToken && pageCount < maxPages);
+    // ⚡ FULLY DYNAMIC: Code khud user ke diye gaye 'city' aur 'category' se
+    // 5 alag-alag variations generate karega bina kisi hardcoding ke!
+    const dynamicQueries = [
+      `${category} in ${city}`,
+      `${category} near ${city} downtown`,
+      `${category} in commercial hub ${city}`,
+      `${category} in main market ${city}`,
+      `${category} sector wise ${city}`,
+    ];
 
     console.log(
-      `🔥 Total Raw Leads Collected from Google (3 Pages): ${allResults.length}`,
+      `\n🌍 [DYNAMIC GENERATOR] Firing queries for City: "${city}", Category: "${category}"...`,
+    );
+
+    for (const query of dynamicQueries) {
+      try {
+        const url = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(
+          query,
+        )}&key=${ENV.GOOGLE_MAPS_API_KEY}`;
+
+        const response = await axios.get(url);
+        if (response.data?.results && response.data.results.length > 0) {
+          allResults.push(...response.data.results);
+          console.log(
+            `📍 Query [${query}]: Got ${response.data.results.length} leads.`,
+          );
+        }
+        await delay(800); // API Rate-limit (429) se bachne ke liye chota sa pause
+      } catch (qErr) {
+        console.warn(`Query failed for "${query}":`, qErr.message);
+      }
+    }
+
+    console.log(
+      `🔥 Total Raw Leads Collected Dynamically: ${allResults.length}`,
     );
 
     if (allResults.length === 0) return [];
 
-    // Duplicate place_ids ko hata dein taaki unique leads milein
+    // Duplicate place_ids ko hatana taaki saari leads 100% unique ho jayein
     const uniqueMap = new Map();
     allResults.forEach((item) => uniqueMap.set(item.place_id, item));
     const uniqueResults = Array.from(uniqueMap.values());
 
     console.log(
-      `✨ Unique Leads after deduplication: ${uniqueResults.length}. Enriching with phone/email...`,
+      `✨ Unique Leads after filtering duplicates: ${uniqueResults.length}. Scraping phone & email...`,
     );
 
-    // Saari unique leads ko parallel process karke details aur email nikalna
+    // Saari unique leads ko parallel process karke details nikalna
     const leads = await Promise.all(
       uniqueResults.map(async (place) => {
         const details = await getPlaceDetails(place.place_id);
@@ -175,11 +171,11 @@ export const searchGooglePlaces = async (city, category) => {
     );
 
     console.log(
-      `✅ [COMPLETE] Successfully processed & returning ${leads.length} leads!\n`,
+      `✅ [COMPLETE] Successfully processed & returning ${leads.length} unique leads!\n`,
     );
     return leads;
   } catch (err) {
-    console.error("Google Places Pagination Error:", err.message);
+    console.error("Fully Dynamic Scraper Error:", err.message);
     return [];
   }
 };
