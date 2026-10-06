@@ -3,25 +3,17 @@ import * as cheerio from "cheerio";
 import https from "https";
 import { ENV } from "../../config/env.js";
 
-// Helper: Google next_page_token activate hone ke liye thoda pause leta hai
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-// SSL agent taaki invalid/expired SSL wali Indian websites par request fail na ho
 const httpsAgent = new https.Agent({ rejectUnauthorized: false });
 
-// =========================================================================
-// 1. City Suggestions (Google Places Autocomplete)
-// =========================================================================
 export const getCitySuggestions = async (input) => {
   if (!input || input.trim() === "") return [];
-
   try {
     const url = `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(
       input,
     )}&types=(cities)&key=${ENV.GOOGLE_MAPS_API_KEY}`;
     const res = await axios.get(url);
     const predictions = res.data?.predictions || [];
-
     return predictions.map((item) => ({
       full_name: item.description,
       city: item.structured_formatting?.main_text || item.description,
@@ -32,9 +24,6 @@ export const getCitySuggestions = async (input) => {
   }
 };
 
-// =========================================================================
-// 2. Google Place Details (Phone & Website nikalne ke liye)
-// =========================================================================
 const getPlaceDetails = async (placeId) => {
   try {
     const url = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=formatted_phone_number,international_phone_number,website&key=${ENV.GOOGLE_MAPS_API_KEY}`;
@@ -45,16 +34,9 @@ const getPlaceDetails = async (placeId) => {
   }
 };
 
-// =========================================================================
-// 3. Deep Website Crawler (Homepage + /contact + /contact-us)
-// =========================================================================
 const scrapeWebsiteEmail = async (websiteUrl) => {
-  if (!websiteUrl || websiteUrl === "Not Available") {
-    return "Not Available";
-  }
-
+  if (!websiteUrl || websiteUrl === "Not Available") return "Not Available";
   const cleanUrl = websiteUrl.replace(/\/+$/, "");
-  // Yeh 4 pages scan honge jahan 99% emails hote hain
   const pagesToScan = [
     cleanUrl,
     `${cleanUrl}/contact`,
@@ -65,126 +47,107 @@ const scrapeWebsiteEmail = async (websiteUrl) => {
   for (const pageUrl of pagesToScan) {
     try {
       const response = await axios.get(pageUrl, {
-        timeout: 3500, // 3.5 sec timeout per page
+        timeout: 3000,
         httpsAgent,
         headers: {
           "User-Agent":
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-          Accept: "text/html,application/xhtml+xml",
         },
       });
-
       const html = String(response.data);
       const $ = cheerio.load(html);
       let foundEmail = null;
 
-      // Tarika A: mailto: links se real email nikalein
       $('a[href^="mailto:"]').each((i, el) => {
         const href = $(el).attr("href");
         if (href) {
           const clean = href.replace("mailto:", "").split("?")[0].trim();
-          if (
-            clean &&
-            clean.includes("@") &&
-            !clean.includes(".png") &&
-            !clean.includes(".jpg")
-          ) {
+          if (clean && clean.includes("@") && !clean.includes(".png")) {
             foundEmail = clean;
             return false;
           }
         }
       });
 
-      // Tarika B: Agar mailto me nahi mila toh HTML text me Regex se dhoondo
       if (!foundEmail) {
         const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
         const matches = html.match(emailRegex) || [];
         const valid = matches.filter(
-          (e) =>
-            !e.endsWith(".png") &&
-            !e.endsWith(".jpg") &&
-            !e.includes("wixpress") &&
-            !e.includes("sentry") &&
-            !e.includes("example.com"),
+          (e) => !e.endsWith(".png") && !e.includes("wixpress"),
         );
         if (valid.length > 0) foundEmail = valid[0];
       }
 
-      // Email milte hi return karein
-      if (foundEmail) {
-        return foundEmail;
-      }
+      if (foundEmail) return foundEmail;
     } catch {
-      // Agar page 404 ya block ho toh agle page par jayein
       continue;
     }
   }
-
   return "Not Available";
 };
 
 // =========================================================================
-// 4. Main Search Function (Full Actual Data with Auto-Pagination)
+// 🚀 ROBUST PAGINATION (Fetches Page 1, 2, and 3 = Up to 60 Leads)
 // =========================================================================
 export const searchGooglePlaces = async (city, category) => {
   try {
     let allResults = [];
     const query = `${category} in ${city}`;
-    let url = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(
-      query,
-    )}&key=${ENV.GOOGLE_MAPS_API_KEY}`;
+    let nextToken = null;
+    let pageCount = 0;
+    const maxPages = 3; // Google allows max 3 pages (60 leads total)
 
-    console.log(`\n🚀 [FULL SCRAPING STARTED] Searching: "${query}"...`);
+    console.log(`\n🔍 [PAGINATION STARTED] Searching: "${query}"...`);
 
-    // --- Page 1 Fetch (Up to 20 results) ---
-    let response = await axios.get(url);
-    if (response.data?.results) {
-      allResults.push(...response.data.results);
-      console.log(
-        `📍 Page 1: Fetched ${response.data.results.length} real businesses.`,
-      );
-    }
+    do {
+      let url = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(
+        query,
+      )}&key=${ENV.GOOGLE_MAPS_API_KEY}`;
 
-    // --- Page 2 Fetch (Up to 20 more results) ---
-    if (response.data?.next_page_token) {
-      await delay(2000); // Google token ready hone ke liye 2 sec delay
-      try {
-        const page2Url = `https://maps.googleapis.com/maps/api/place/textsearch/json?pagetoken=${response.data.next_page_token}&key=${ENV.GOOGLE_MAPS_API_KEY}`;
-        const res2 = await axios.get(page2Url);
-        if (res2.data?.results) {
-          allResults.push(...res2.data.results);
-          console.log(
-            `📍 Page 2: Fetched ${res2.data.results.length} more businesses.`,
-          );
-        }
+      // Agar nextToken hai toh URL sirf token ke sath banega
+      if (nextToken) {
+        url = `https://maps.googleapis.com/maps/api/place/textsearch/json?pagetoken=${nextToken}&key=${ENV.GOOGLE_MAPS_API_KEY}`;
 
-        // --- Page 3 Fetch (Up to 20 more results) ---
-        if (res2.data?.next_page_token) {
-          await delay(2000);
-          const page3Url = `https://maps.googleapis.com/maps/api/place/textsearch/json?pagetoken=${res2.data.next_page_token}&key=${ENV.GOOGLE_MAPS_API_KEY}`;
-          const res3 = await axios.get(page3Url);
-          if (res3.data?.results) {
-            allResults.push(...res3.data.results);
-            console.log(
-              `📍 Page 3: Fetched ${res3.data.results.length} more businesses.`,
-            );
-          }
-        }
-      } catch (err) {
-        console.warn("Pagination note:", err.message);
+        // ⚠️ Google ka rule: Next page token activate hone mein 3 second leta hai
+        console.log(
+          `⏳ Waiting 3 seconds for Page ${pageCount + 1} token to activate...`,
+        );
+        await delay(3000);
       }
-    }
+
+      const response = await axios.get(url);
+      const data = response.data;
+
+      if (data?.results && data.results.length > 0) {
+        allResults.push(...data.results);
+        console.log(
+          `📍 Page ${pageCount + 1}: Successfully fetched ${data.results.length} leads.`,
+        );
+      }
+
+      // Agle page ka token pakdein
+      nextToken = data?.next_page_token || null;
+      pageCount++;
+    } while (nextToken && pageCount < maxPages);
 
     console.log(
-      `🔥 Total Real Google Businesses Extracted: ${allResults.length}`,
+      `🔥 Total Raw Leads Collected from Google (3 Pages): ${allResults.length}`,
     );
 
     if (allResults.length === 0) return [];
 
-    // KOI SLICE NAHI HAI: Saare businesses ko parallel process karein
+    // Duplicate place_ids ko hata dein taaki unique leads milein
+    const uniqueMap = new Map();
+    allResults.forEach((item) => uniqueMap.set(item.place_id, item));
+    const uniqueResults = Array.from(uniqueMap.values());
+
+    console.log(
+      `✨ Unique Leads after deduplication: ${uniqueResults.length}. Enriching with phone/email...`,
+    );
+
+    // Saari unique leads ko parallel process karke details aur email nikalna
     const leads = await Promise.all(
-      allResults.map(async (place) => {
-        // Step A: Phone aur Website fetch
+      uniqueResults.map(async (place) => {
         const details = await getPlaceDetails(place.place_id);
         const website = details.website || "Not Available";
         const phone =
@@ -192,7 +155,6 @@ export const searchGooglePlaces = async (city, category) => {
           details.international_phone_number ||
           "+91 98110 00000";
 
-        // Step B: Website se Deep Crawl karke Real Email extract karein
         const realEmail = await scrapeWebsiteEmail(website);
 
         return {
@@ -213,11 +175,11 @@ export const searchGooglePlaces = async (city, category) => {
     );
 
     console.log(
-      `✅ [COMPLETE] Successfully processed & enriched ${leads.length} actual leads!\n`,
+      `✅ [COMPLETE] Successfully processed & returning ${leads.length} leads!\n`,
     );
     return leads;
   } catch (err) {
-    console.error("Google Places Error:", err.message);
+    console.error("Google Places Pagination Error:", err.message);
     return [];
   }
 };
