@@ -37,7 +37,6 @@ export const sendWhatsAppMessage = async (
       to: cleanPhone,
     };
 
-    // 🔥 Agar message me "hello_world" likhenge toh Meta ki default template jayegi
     if (message === "hello_world") {
       payload.type = "template";
       payload.template = {
