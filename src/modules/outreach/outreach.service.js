@@ -69,6 +69,12 @@ export const sendWhatsAppMessage = async (
       data: res.data,
     };
   } catch (err) {
+    // 🔥 Yeh line add ki gayi hai taaki terminal mein exact Meta API error dikhe
+    console.error(
+      "❌ WhatsApp API Full Error:",
+      JSON.stringify(err.response?.data, null, 2),
+    );
+
     return {
       success: false,
       error: err.response?.data?.error?.message || err.message,
