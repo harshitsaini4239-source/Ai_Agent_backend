@@ -19,11 +19,49 @@ const CATEGORIES_LIST = [
   "Automobile & Dealerships",
   "Interior Designers & Architects",
   "Financial Advisors & CA",
+  "Salons & Spas",
+  "Beauty Parlours & Makeup Artists",
+  "Hospitals & Clinics",
+  "Pharmacies & Medical Stores",
+  "Bakeries & Confectioneries",
+  "Cafes & Coffee Shops",
+  "Wedding Planners & Event Management",
+  "Photographers & Videographers",
+  "Jewellery Stores",
+  "Clothing & Apparel Boutiques",
+  "Footwear Stores",
+  "Electronics & Mobile Shops",
+  "Furniture & Home Decor",
+  "Hardware & Building Materials",
+  "Plumbers & Electricians",
+  "Pest Control Services",
+  "Cleaning & Housekeeping Services",
+  "Security Guard & Agency Services",
+  "Packers & Movers",
+  "Car Repair & Mechanic Workshops",
+  "Car Wash & Detailing Studios",
+  "Travel Agencies & Tour Operators",
+  "Coaching Centers & Tuition Classes",
+  "Play schools & Daycares",
+  "Yoga & Pilates Studios",
+  "Physiotherapy Clinics",
+  "Ayurvedic & Homeopathic Clinics",
+  "Veterinary Clinics & Pet Shops",
+  "Catering Services",
+  "Tiffin & Meal Delivery Services",
+  "Courier & Logistics Services",
+  "Printing & Signage Services",
+  "Solar Panel Installation & Dealers",
+  "CCTV & Security Systems",
+  "Web Development & Digital Agencies",
+  "CA & Tax Consultants",
+  "Insurance Agents & Brokers",
+  "Real Estate Agents & Brokers",
+  "Co-working Spaces",
+  "Hostels & PG Accommodations",
+  "Villas & Homestays",
 ];
 
-// =========================================================================
-// 1. City Suggestions API
-// =========================================================================
 export const getCities = async (req, res) => {
   try {
     const { query = "" } = req.query;
@@ -36,9 +74,6 @@ export const getCities = async (req, res) => {
   }
 };
 
-// =========================================================================
-// 2. Category Suggestions API
-// =========================================================================
 export const getCategories = async (req, res) => {
   try {
     const { query = "" } = req.query;
@@ -53,9 +88,6 @@ export const getCategories = async (req, res) => {
   }
 };
 
-// =========================================================================
-// 3. Lead Search API
-// =========================================================================
 export const getLeads = async (req, res) => {
   try {
     const { city = "Delhi", category = "Real Estate & Builders" } = req.body;
@@ -70,9 +102,6 @@ export const getLeads = async (req, res) => {
   }
 };
 
-// =========================================================================
-// 4. Gemini AI Pitch Generator API
-// =========================================================================
 export const generatePitch = async (req, res) => {
   try {
     const { businessName, category, rating = 4.5 } = req.body;
@@ -91,9 +120,6 @@ export const generatePitch = async (req, res) => {
   }
 };
 
-// =========================================================================
-// 5. Bulk Outreach Controller (Multer PC Photo + WhatsApp Image/Text + Email)
-// =========================================================================
 export const sendBulkOutreachController = async (req, res) => {
   try {
     let {
@@ -101,11 +127,12 @@ export const sendBulkOutreachController = async (req, res) => {
       channel = "whatsapp",
       message = "",
       templateName = "ECURVE AI Outreach",
-      imageUrl = "", // 👈 WhatsApp Image URL
-      mediaUrl = "", // 👈 Backup WhatsApp Media URL
+      imageUrl = "",
+      mediaUrl = "",
+      instagramLink = "",
+      calendarLink = "",
     } = req.body;
 
-    // Form-data parsing
     let parsedLeads = [];
     if (typeof leads === "string") {
       try {
@@ -124,25 +151,9 @@ export const sendBulkOutreachController = async (req, res) => {
       });
     }
 
-    // Computer se aayi hui photo file (Email ke liye Multer)
     const bannerFile = req.file || null;
-    const whatsappMedia = imageUrl || mediaUrl || null; // 👈 WhatsApp image handle karne ke liye
+    const whatsappMedia = imageUrl || mediaUrl || null;
 
-    console.log(`\n======================================================`);
-    console.log(
-      `📁 [Email PC Image]:`,
-      bannerFile ? `YES (${bannerFile.originalname})` : `NO IMAGE FILE FOUND`,
-    );
-    console.log(
-      `📱 [WhatsApp Media Link]:`,
-      whatsappMedia ? `YES (${whatsappMedia})` : `NO`,
-    );
-    console.log(
-      `📢 [Channel]: ${channel} | Leads count: ${parsedLeads.length}`,
-    );
-    console.log(`======================================================\n`);
-
-    // Contact filter
     const validLeads = parsedLeads.filter((lead) => {
       const hasEmail =
         lead.email &&
@@ -165,32 +176,50 @@ export const sendBulkOutreachController = async (req, res) => {
       });
     }
 
-    // Parallel Dispatch
     const results = await Promise.all(
       validLeads.map(async (lead) => {
         const companyName = lead.name || "Business Partner";
 
-        const customizedMessage = (message || "")
+        let customizedMessage = (message || "")
           .replace(/\{name\}|\{\{name\}\}|\{Business Name\}/gi, companyName)
           .replace(/\{category\}|\{\{category\}\}/gi, lead.category || "")
           .replace(/\{rating\}|\{\{rating\}\}/gi, String(lead.rating || "4.8"));
+
+        if (instagramLink) {
+          customizedMessage += `\n\n📸 Instagram: ${instagramLink}`;
+        }
+        if (calendarLink) {
+          customizedMessage += `\n\n📅 Book a Meeting (Calendar): ${calendarLink}`;
+        }
 
         const leadResult = {
           name: companyName,
           channels: {},
         };
 
-        // --- EMAIL OUTREACH (Passing bannerFile) ---
         if (
           (channel === "email" || channel === "both") &&
           lead.email &&
           lead.email.includes("@")
         ) {
           try {
+            let finalEmailHtml = customizedMessage.replace(/\n/g, "<br>");
+
+            if (instagramLink || calendarLink) {
+              finalEmailHtml += `<br><br><div style="margin-top: 20px;">`;
+              if (instagramLink) {
+                finalEmailHtml += `<a href="${instagramLink}" target="_blank" style="margin-right: 15px; text-decoration: none; display: inline-block;"><img src="https://cdn-icons-png.flaticon.com/512/174/174855.png" width="24" height="24" style="vertical-align: middle; margin-right: 5px;" /> Instagram</a>`;
+              }
+              if (calendarLink) {
+                finalEmailHtml += `<a href="${calendarLink}" target="_blank" style="text-decoration: none; display: inline-block;"><img src="https://cdn-icons-png.flaticon.com/512/2991/2991195.png" width="24" height="24" style="vertical-align: middle; margin-right: 5px;" /> Schedule Meeting</a>`;
+              }
+              finalEmailHtml += `</div>`;
+            }
+
             const emailRes = await sendEmailMessage(
               lead.email,
               templateName || "Strategic Partnership - ECURVE AI",
-              customizedMessage,
+              finalEmailHtml,
               bannerFile,
             );
             leadResult.channels.email = emailRes;
@@ -199,7 +228,6 @@ export const sendBulkOutreachController = async (req, res) => {
           }
         }
 
-        // --- WHATSAPP OUTREACH (Passing whatsappMedia link) ---
         if (
           (channel === "whatsapp" || channel === "both") &&
           lead.phone &&
@@ -209,7 +237,7 @@ export const sendBulkOutreachController = async (req, res) => {
             const waRes = await sendWhatsAppMessage(
               lead.phone,
               customizedMessage,
-              whatsappMedia, // 👈 YAHAN WHATSAPP MEDIA LINK PASS KIYA
+              whatsappMedia,
             );
             leadResult.channels.whatsapp = waRes;
           } catch (err) {
@@ -231,7 +259,6 @@ export const sendBulkOutreachController = async (req, res) => {
       details: results,
     });
   } catch (err) {
-    console.error("Outreach Controller Crash Error:", err.message);
     return res.status(500).json({
       success: false,
       message: err.message || "Failed to dispatch outreach sequence",

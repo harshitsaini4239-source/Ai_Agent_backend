@@ -69,7 +69,6 @@ export const sendWhatsAppMessage = async (
       data: res.data,
     };
   } catch (err) {
-    // 🔥 Yeh line add ki gayi hai taaki terminal mein exact Meta API error dikhe
     console.error(
       "❌ WhatsApp API Full Error:",
       JSON.stringify(err.response?.data, null, 2),
@@ -87,6 +86,8 @@ export const sendEmailMessage = async (
   subject,
   textMessage,
   bannerFile,
+  instagramLink = null,
+  calendarLink = null,
 ) => {
   if (!toEmail || toEmail === "Not Available" || !toEmail.includes("@")) {
     return { success: false, error: "Invalid email" };
@@ -120,7 +121,7 @@ export const sendEmailMessage = async (
               src="cid:campaignBanner" 
               alt="Campaign Banner" 
               width="560" 
-              style="width: 100%; max-width: 560px; max-height: 260px; object-fit: cover; display: block; border-top-left-radius: 16px; border-top-right-radius: 16px;" 
+              style="width: 100%; max-width: 560px; max-height: 260px; object-fit: contain; display: block; border-top-left-radius: 16px; border-top-right-radius: 16px;" 
             />
           </td>
         </tr>
@@ -135,6 +136,36 @@ export const sendEmailMessage = async (
           </td>
         </tr>
       `;
+
+    let actionButtonsHtml = `
+      <div style="text-align: center; margin: 30px 0 10px 0;">
+        <a href="${whatsappUrl}" target="_blank" style="background-color: #25D366; color: #ffffff; padding: 12px 24px; border-radius: 50px; text-decoration: none; font-size: 14px; font-weight: bold; display: inline-block; box-shadow: 0 4px 14px rgba(37,211,102,0.35); margin: 5px;">
+          💬 Chat on WhatsApp
+        </a>
+    `;
+
+    if (calendarLink) {
+      actionButtonsHtml += `
+        <a href="${calendarLink}" target="_blank" style="background-color: #1a73e8; color: #ffffff; padding: 12px 24px; border-radius: 50px; text-decoration: none; font-size: 14px; font-weight: bold; display: inline-block; box-shadow: 0 4px 14px rgba(26,115,232,0.35); margin: 5px;">
+          📅 Schedule Meeting
+        </a>
+      `;
+    }
+
+    if (instagramLink) {
+      actionButtonsHtml += `
+        <a href="${instagramLink}" target="_blank" style="background-color: #e1306c; color: #ffffff; padding: 12px 24px; border-radius: 50px; text-decoration: none; font-size: 14px; font-weight: bold; display: inline-block; box-shadow: 0 4px 14px rgba(225,48,108,0.35); margin: 5px;">
+          📸 Instagram Profile
+        </a>
+      `;
+    }
+
+    actionButtonsHtml += `
+        <p style="margin: 12px 0 0 0; font-size: 11px; color: #94a3b8;">
+          Connect with our Team Instantly
+        </p>
+      </div>
+    `;
 
     const htmlBody = `
     <!DOCTYPE html>
@@ -156,14 +187,7 @@ export const sendEmailMessage = async (
               ${textMessage.replace(/\n/g, "<br/>")}
             </div>
 
-            <div style="text-align: center; margin: 30px 0 10px 0;">
-              <a href="${whatsappUrl}" target="_blank" style="background-color: #25D366; color: #ffffff; padding: 15px 32px; border-radius: 50px; text-decoration: none; font-size: 15px; font-weight: bold; display: inline-block; box-shadow: 0 4px 14px rgba(37,211,102,0.35);">
-                💬 Chat on WhatsApp (Click Here)
-              </a>
-              <p style="margin: 8px 0 0 0; font-size: 11px; color: #94a3b8;">
-                Direct 1-Click WhatsApp Connect with our Team
-              </p>
-            </div>
+            ${actionButtonsHtml}
           </td>
         </tr>
 
