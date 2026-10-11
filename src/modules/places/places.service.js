@@ -26,7 +26,7 @@ export const getCitySuggestions = async (input) => {
 
 const getPlaceDetails = async (placeId) => {
   try {
-    const url = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=formatted_phone_number,international_phone_number,website&key=${ENV.GOOGLE_MAPS_API_KEY}`;
+    const url = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=name,formatted_address,formatted_phone_number,international_phone_number,rating,user_ratings_total,website&key=${ENV.GOOGLE_MAPS_API_KEY}`;
     const res = await axios.get(url);
     return res.data?.result || {};
   } catch {
@@ -73,7 +73,10 @@ const scrapeWebsiteEmail = async (websiteUrl) => {
         const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
         const matches = html.match(emailRegex) || [];
         const valid = matches.filter(
-          (e) => !e.endsWith(".png") && !e.includes("wixpress"),
+          (e) =>
+            !e.endsWith(".png") &&
+            !e.includes("wixpress") &&
+            !e.includes("sentry"),
         );
         if (valid.length > 0) foundEmail = valid[0];
       }
@@ -86,15 +89,10 @@ const scrapeWebsiteEmail = async (websiteUrl) => {
   return "Not Available";
 };
 
-// =========================================================================
-// 🌍 FULLY DYNAMIC MULTI-QUERY GENERATOR (Works for ANY City in the World)
-// =========================================================================
 export const searchGooglePlaces = async (city, category) => {
   try {
     let allResults = [];
 
-    // ⚡ FULLY DYNAMIC: Code khud user ke diye gaye 'city' aur 'category' se
-    // 5 alag-alag variations generate karega bina kisi hardcoding ke!
     const dynamicQueries = [
       `${category} in ${city}`,
       `${category} near ${city} downtown`,
@@ -120,55 +118,61 @@ export const searchGooglePlaces = async (city, category) => {
             `📍 Query [${query}]: Got ${response.data.results.length} leads.`,
           );
         }
-        await delay(800); // API Rate-limit (429) se bachne ke liye chota sa pause
+        await delay(500);
       } catch (qErr) {
         console.warn(`Query failed for "${query}":`, qErr.message);
       }
     }
 
-    console.log(
-      `🔥 Total Raw Leads Collected Dynamically: ${allResults.length}`,
-    );
-
     if (allResults.length === 0) return [];
 
-    // Duplicate place_ids ko hatana taaki saari leads 100% unique ho jayein
+    // Remove duplicates based on place_id
     const uniqueMap = new Map();
     allResults.forEach((item) => uniqueMap.set(item.place_id, item));
     const uniqueResults = Array.from(uniqueMap.values());
 
     console.log(
-      `✨ Unique Leads after filtering duplicates: ${uniqueResults.length}. Scraping phone & email...`,
+      `✨ Unique Leads: ${uniqueResults.length}. Fetching details & scraping emails...`,
     );
 
-    // Saari unique leads ko parallel process karke details nikalna
-    const leads = await Promise.all(
-      uniqueResults.map(async (place) => {
-        const details = await getPlaceDetails(place.place_id);
-        const website = details.website || "Not Available";
-        const phone =
-          details.formatted_phone_number ||
-          details.international_phone_number ||
-          "+91 98110 00000";
+    const leads = [];
 
-        const realEmail = await scrapeWebsiteEmail(website);
+    // Sequential / Chunk processing taaki server par load na aaye aur IP block na ho
+    for (const place of uniqueResults) {
+      const details = await getPlaceDetails(place.place_id);
+      const website = details.website || "Not Available";
 
-        return {
-          place_id: place.place_id,
-          name: place.name,
-          category: category,
-          city: city,
-          address: place.formatted_address || `${city}, India`,
-          rating: place.rating || 4.5,
-          reviews: place.user_ratings_total || 0,
-          phone: phone,
-          website: website,
-          email: realEmail,
-          aiScore: Math.floor(Math.random() * 12) + 88,
-          tag: place.rating >= 4.7 ? "High Intent" : "Verified Lead",
-        };
-      }),
-    );
+      // FIX: Fake number ki jagah "Not Available" rakha hai taaki outreach filter fail na ho
+      const phone =
+        details.formatted_phone_number ||
+        details.international_phone_number ||
+        "Not Available";
+
+      const realEmail = await scrapeWebsiteEmail(website);
+
+      leads.push({
+        place_id: place.place_id,
+        name: details.name || place.name,
+        category: category,
+        city: city,
+        address:
+          details.formatted_address ||
+          place.formatted_address ||
+          `${city}, India`,
+        rating: details.rating || place.rating || 4.5,
+        reviews: details.user_ratings_total || place.user_ratings_total || 0,
+        phone: phone,
+        website: website,
+        email: realEmail,
+        aiScore: Math.floor(Math.random() * 12) + 88,
+        tag:
+          (details.rating || place.rating || 4.5) >= 4.7
+            ? "High Intent"
+            : "Verified Lead",
+      });
+
+      await delay(200); // Har lead ke baad chota gap website scraping ke liye
+    }
 
     console.log(
       `✅ [COMPLETE] Successfully processed & returning ${leads.length} unique leads!\n`,
