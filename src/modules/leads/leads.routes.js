@@ -6,6 +6,7 @@ import {
   getCategories,
   generatePitch,
   sendBulkOutreachController,
+  getSentEmailsHistory, // <-- Imported
 } from "./leads.controller.js";
 import { protect } from "../../middlewares/auth.middleware.js";
 
@@ -28,5 +29,8 @@ router.post(
   upload.single("banner"),
   sendBulkOutreachController,
 );
+
+// 📬 Naya route email history fetch karne ke liye
+router.get("/outreach/history", protect, getSentEmailsHistory);
 
 export default router;

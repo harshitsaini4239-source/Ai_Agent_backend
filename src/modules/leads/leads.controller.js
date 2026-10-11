@@ -5,6 +5,7 @@ import {
   sendWhatsAppMessage,
   sendEmailMessage,
 } from "../outreach/outreach.service.js";
+import { EmailLog } from "../outreach/emailLog.model.js"; // <-- Import added
 
 const CATEGORIES_LIST = [
   "Real Estate & Builders",
@@ -262,6 +263,26 @@ export const sendBulkOutreachController = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: err.message || "Failed to dispatch outreach sequence",
+    });
+  }
+};
+
+// 📬 New Controller to get Email History
+export const getSentEmailsHistory = async (req, res) => {
+  try {
+    const logs = await EmailLog.find().sort({ createdAt: -1 });
+    const totalSent = await EmailLog.countDocuments({ status: "Success" });
+
+    return res.status(200).json({
+      success: true,
+      totalSentCount: totalSent,
+      count: logs.length,
+      data: logs,
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      message: err.message || "Failed to fetch email history",
     });
   }
 };

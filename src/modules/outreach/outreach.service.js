@@ -2,6 +2,7 @@ import axios from "axios";
 import nodemailer from "nodemailer";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { ENV } from "../../config/env.js";
+import { EmailLog } from "./emailLog.model.js";
 
 export const generatePitchService = async (businessName, category, rating) => {
   try {
@@ -113,7 +114,6 @@ export const sendEmailMessage = async (
       "Hi ECURVE AI! I saw your email and want to discuss lead generation services.",
     )}`;
 
-    // 🖼️ UPDATED: Image height/max-height restriction hata di gayi hai taaki image badi aur proper dikhe
     const bannerHtml = bannerFile
       ? `
         <tr>
@@ -224,8 +224,33 @@ export const sendEmailMessage = async (
     }
 
     const info = await transporter.sendMail(mailOptions);
+
+    // 📝 Save Success Log to Database
+    try {
+      await EmailLog.create({
+        recipientEmail: toEmail,
+        recipientName: "Business Partner",
+        subject: subject || "ECURVE AI Outreach",
+        message: textMessage,
+        status: "Success",
+      });
+    } catch (dbErr) {
+      console.error("Failed to save email log:", dbErr.message);
+    }
+
     return { success: true, messageId: info.messageId };
   } catch (err) {
+    // 📝 Save Failed Log to Database
+    try {
+      await EmailLog.create({
+        recipientEmail: toEmail,
+        subject: subject || "ECURVE AI Outreach",
+        message: textMessage,
+        status: "Failed",
+        error: err.message,
+      });
+    } catch (ignored) {}
+
     return { success: false, error: err.message };
   }
 };
