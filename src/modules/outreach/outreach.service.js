@@ -113,6 +113,7 @@ export const sendEmailMessage = async (
       "Hi ECURVE AI! I saw your email and want to discuss lead generation services.",
     )}`;
 
+    // 🖼️ UPDATED: Image height/max-height restriction hata di gayi hai taaki image badi aur proper dikhe
     const bannerHtml = bannerFile
       ? `
         <tr>
@@ -121,7 +122,7 @@ export const sendEmailMessage = async (
               src="cid:campaignBanner" 
               alt="Campaign Banner" 
               width="560" 
-              style="width: 100%; max-width: 560px; max-height: 260px; object-fit: contain; display: block; border-top-left-radius: 16px; border-top-right-radius: 16px;" 
+              style="width: 100%; height: auto; display: block; border-top-left-radius: 16px; border-top-right-radius: 16px;" 
             />
           </td>
         </tr>
