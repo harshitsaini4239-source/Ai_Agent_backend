@@ -57,6 +57,17 @@ app.post("/webhook", async (req, res) => {
   }
 });
 
+app.get("/api/whatsapp/replies", async (req, res) => {
+  try {
+    const repliedLeads = await Lead.find({ tag: { $regex: /^REPLIED:/ } }).sort(
+      { updatedAt: -1 },
+    );
+    return res.status(200).json({ success: true, data: repliedLeads });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 app.get("/health", (req, res) => {
   res.json({ status: "OK", server: "ECURVE AI Backend with Webhooks" });
 });
