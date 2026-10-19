@@ -60,9 +60,18 @@ export const authUser = async (req, res, next) => {
   }
 };
 
-export const changePassword = async (req, res, next) => {
+export const resetPassword = async (req, res, next) => {
   try {
-    const { email, oldPassword, newPassword } = req.body;
+    const { email, newPassword } = req.body;
+
+    if (!email || !newPassword) {
+      return res
+        .status(400)
+        .json({
+          success: false,
+          message: "Email and new password are required",
+        });
+    }
 
     const user = await User.findOne({ email });
     if (!user) {
@@ -71,21 +80,12 @@ export const changePassword = async (req, res, next) => {
         .json({ success: false, message: "User not found" });
     }
 
-    if (oldPassword) {
-      const isMatch = await user.matchPassword(oldPassword);
-      if (!isMatch) {
-        return res
-          .status(400)
-          .json({ success: false, message: "Incorrect old password" });
-      }
-    }
-
     user.password = newPassword;
     await user.save();
 
     res.status(200).json({
       success: true,
-      message: "Password changed successfully",
+      message: "Password reset successfully",
     });
   } catch (error) {
     next(error);
