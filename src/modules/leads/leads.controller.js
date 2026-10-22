@@ -5,7 +5,8 @@ import {
   sendWhatsAppMessage,
   sendEmailMessage,
 } from "../outreach/outreach.service.js";
-import { EmailLog } from "../outreach/emailLog.model.js"; // <-- Import added
+import { EmailLog } from "../outreach/emailLog.model.js";
+import { WhatsAppLog } from "../outreach/whatsappLog.model.js";
 
 const CATEGORIES_LIST = [
   "Real Estate & Builders",
@@ -241,11 +242,31 @@ export const sendBulkOutreachController = async (req, res) => {
               whatsappMedia,
             );
             leadResult.channels.whatsapp = waRes;
+
+            const isSuccess = waRes && waRes.success !== false;
+
+            await WhatsAppLog.create({
+              phone: lead.phone,
+              name: companyName,
+              message: customizedMessage,
+              mediaUrl: whatsappMedia,
+              status: isSuccess ? "Success" : "Failed",
+              error: isSuccess ? null : waRes?.error || "Send failed",
+            });
           } catch (err) {
             leadResult.channels.whatsapp = {
               success: false,
               error: err.message,
             };
+
+            await WhatsAppLog.create({
+              phone: lead.phone,
+              name: companyName,
+              message: customizedMessage,
+              mediaUrl: whatsappMedia,
+              status: "Failed",
+              error: err.message,
+            });
           }
         }
 
@@ -267,7 +288,6 @@ export const sendBulkOutreachController = async (req, res) => {
   }
 };
 
-// 📬 New Controller to get Email History
 export const getSentEmailsHistory = async (req, res) => {
   try {
     const logs = await EmailLog.find().sort({ createdAt: -1 });
@@ -283,6 +303,28 @@ export const getSentEmailsHistory = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: err.message || "Failed to fetch email history",
+    });
+  }
+};
+
+export const getSentWhatsAppHistory = async (req, res) => {
+  try {
+    const logs = await WhatsAppLog.find({ status: "Success" }).sort({
+      createdAt: -1,
+    });
+    const uniquePhones = [...new Set(logs.map((log) => log.phone))];
+
+    return res.status(200).json({
+      success: true,
+      totalSentCount: logs.length,
+      uniqueNumbersCount: uniquePhones.length,
+      uniqueNumbers: uniquePhones,
+      data: logs,
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      message: err.message || "Failed to fetch WhatsApp history",
     });
   }
 };

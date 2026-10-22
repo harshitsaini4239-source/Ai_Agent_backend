@@ -2,12 +2,39 @@ import mongoose from "mongoose";
 
 const whatsappLogSchema = new mongoose.Schema(
   {
-    senderPhone: { type: String, required: true },
-    senderName: { type: String, default: "Customer" },
-    messageBody: { type: String, required: true },
-    messageId: { type: String, unique: true },
+    phone: {
+      type: String,
+      required: true,
+    },
+    name: {
+      type: String,
+      default: "",
+    },
+    message: {
+      type: String,
+      default: "",
+    },
+    mediaUrl: {
+      type: String,
+      default: null,
+    },
+    status: {
+      type: String,
+      enum: ["Success", "Failed"],
+      required: true,
+    },
+    error: {
+      type: String,
+      default: null,
+    },
   },
   { timestamps: true },
 );
 
-export const WhatsappLog = mongoose.model("WhatsappLog", whatsappLogSchema);
+const WhatsAppLog =
+  mongoose.models.WhatsAppLog ||
+  mongoose.model("WhatsAppLog", whatsappLogSchema);
+
+export const WhatsappLog = WhatsAppLog;
+export { WhatsAppLog };
+export default WhatsAppLog;

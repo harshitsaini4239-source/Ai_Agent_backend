@@ -7,9 +7,9 @@ import {
   generatePitch,
   sendBulkOutreachController,
   getSentEmailsHistory,
+  getSentWhatsAppHistory,
 } from "./leads.controller.js";
 
-// Outreach controller se webhook functions import karein
 import {
   verifyWhatsappWebhook,
   receiveWhatsappWebhook,
@@ -38,18 +38,10 @@ router.post(
 );
 
 router.get("/outreach/history", protect, getSentEmailsHistory);
+router.get("/outreach/whatsapp-history", protect, getSentWhatsAppHistory);
 
-// ==========================================
-// 🟢 WHATSAPP WEBHOOK & REPLIES ROUTES
-// ==========================================
-
-// 1. Meta verification ke liye (GET)
 router.get("/whatsapp/webhook", verifyWhatsappWebhook);
-
-// 2. User ke replies receive karne ke liye (POST - Called by Meta)
 router.post("/whatsapp/webhook", receiveWhatsappWebhook);
-
-// 3. Frontend par replies ki list dikhane ke liye (GET)
 router.get("/whatsapp/replies", protect, getWhatsappRepliesHistory);
 
 export default router;
