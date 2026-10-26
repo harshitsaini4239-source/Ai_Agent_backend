@@ -20,6 +20,11 @@ const whatsappLogSchema = new mongoose.Schema(
     templateName: {
       type: String,
     },
+    direction: {
+      type: String,
+      enum: ["outbound", "inbound"],
+      default: "outbound",
+    },
     deliveryStatus: {
       type: String,
     },

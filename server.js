@@ -5,8 +5,10 @@ import { connectDB } from "./src/config/db.js";
 import { errorHandler } from "./src/middlewares/errorHandler.js";
 import leadsRouter from "./src/modules/leads/leads.routes.js";
 import authRouter from "./src/modules/auth/auth.routes.js";
-import { Lead } from "./src/modules/leads/lead.model.js";
-import { processWhatsAppStatuses } from "./src/modules/outreach/outreach.controller.js";
+import {
+  getWhatsappRepliesHistory,
+  processWhatsAppWebhook,
+} from "./src/modules/outreach/outreach.controller.js";
 
 const app = express();
 
@@ -32,27 +34,7 @@ app.get("/webhook", (req, res) => {
 
 app.post("/webhook", async (req, res) => {
   try {
-    const body = req.body;
-
-    if (body.object === "whatsapp_business_account") {
-      await processWhatsAppStatuses(body);
-      const entry = body.entry?.[0];
-      const changes = entry?.changes?.[0];
-      const message = changes?.value?.messages?.[0];
-
-      if (message) {
-        const clientPhone = message.from;
-        const replyText = message.text?.body || "[Media/Attachment]";
-
-        try {
-          await Lead.findOneAndUpdate(
-            { phone: new RegExp(clientPhone.slice(-10)) },
-            { $set: { tag: "REPLIED: " + replyText } },
-          );
-        } catch (e) {}
-      }
-    }
-
+    await processWhatsAppWebhook(req.body);
     return res.status(200).send("EVENT_RECEIVED");
   } catch (err) {
     console.error("❌ WhatsApp webhook processing error:", err.message);
@@ -61,14 +43,7 @@ app.post("/webhook", async (req, res) => {
 });
 
 app.get("/api/whatsapp/replies", async (req, res) => {
-  try {
-    const repliedLeads = await Lead.find({ tag: { $regex: /^REPLIED:/ } }).sort(
-      { updatedAt: -1 },
-    );
-    return res.status(200).json({ success: true, data: repliedLeads });
-  } catch (err) {
-    return res.status(500).json({ success: false, error: err.message });
-  }
+  return getWhatsappRepliesHistory(req, res);
 });
 
 app.get("/health", (req, res) => {

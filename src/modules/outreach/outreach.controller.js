@@ -1,4 +1,5 @@
 import { WhatsappLog } from "./whatsappLog.model.js";
+import { Lead } from "../leads/lead.model.js";
 
 export const processWhatsAppStatuses = async (body) => {
   if (body.object !== "whatsapp_business_account") return;
@@ -42,6 +43,69 @@ export const processWhatsAppStatuses = async (body) => {
   }
 };
 
+export const processWhatsAppIncomingMessages = async (body) => {
+  if (body.object !== "whatsapp_business_account") return;
+
+  const messages = (body.entry || []).flatMap((entry) =>
+    (entry.changes || []).flatMap((change) => {
+      const value = change.value;
+      return (value?.messages || []).map((message) => ({
+        message,
+        senderName: value.contacts?.find(
+          (contact) => contact.wa_id === message.from,
+        )?.profile?.name,
+      }));
+    }),
+  );
+
+  for (const { message, senderName } of messages) {
+    if (!message.id || !message.from) {
+      console.warn("⚠️ WhatsApp inbound message missing ID or sender phone");
+      continue;
+    }
+
+    const messageBody =
+      message.text?.body ||
+      message.button?.text ||
+      message.interactive?.button_reply?.title ||
+      message.interactive?.list_reply?.title ||
+      "[Media / Non-text Message]";
+
+    await WhatsappLog.findOneAndUpdate(
+      { messageId: message.id },
+      {
+        $set: {
+          phone: message.from,
+          name: senderName || "Customer",
+          message: messageBody,
+          status: "Success",
+          direction: "inbound",
+        },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+
+    const escapedPhoneSuffix = message.from
+      .slice(-10)
+      .split("")
+      .map((digit) => digit.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join("\\D*");
+    const leadResult = await Lead.updateOne(
+      { phone: { $regex: `${escapedPhoneSuffix}$` } },
+      { $set: { tag: `REPLIED: ${messageBody}` } },
+    );
+
+    console.log(
+      `📩 WhatsApp reply received from ${message.from}; saved. Matched lead: ${leadResult.matchedCount > 0}`,
+    );
+  }
+};
+
+export const processWhatsAppWebhook = async (body) => {
+  await processWhatsAppStatuses(body);
+  await processWhatsAppIncomingMessages(body);
+};
+
 // 1. Meta Webhook Verification (GET Request - Jab aap Meta Developer Dashboard mein URL daalenge)
 export const verifyWhatsappWebhook = (req, res) => {
   const VERIFY_TOKEN = "ecurve_secure_token_999"; // Aap apni marzi ka koi bhi token rakh sakte hain
@@ -64,34 +128,7 @@ export const verifyWhatsappWebhook = (req, res) => {
 // 2. Incoming Message Receiver (POST Request - Jab user WhatsApp par reply karega)
 export const receiveWhatsappWebhook = async (req, res) => {
   try {
-    const body = req.body;
-
-    if (body.object === "whatsapp_business_account") {
-      await processWhatsAppStatuses(body);
-      const entry = body.entry?.[0];
-      const changes = entry?.changes?.[0];
-      const value = changes?.value;
-
-      if (value?.messages && value.messages.length > 0) {
-        const messageObj = value.messages[0];
-        const senderPhone = messageObj.from; // User ka phone number
-        const messageBody = messageObj.text?.body || "Media / Non-text Message";
-        const messageId = messageObj.id;
-        const senderName = value.contacts?.[0]?.profile?.name || "Customer";
-
-        console.log(
-          `📩 [WhatsApp Reply Received] From ${senderPhone} (${senderName}): ${messageBody}`,
-        );
-
-        // Database mein save karein (duplicate message save na ho isliye messageId check hogi)
-        await WhatsappLog.findOneAndUpdate(
-          { messageId },
-          { senderPhone, senderName, messageBody, messageId },
-          { upsert: true, new: true },
-        );
-      }
-    }
-
+    await processWhatsAppWebhook(req.body);
     return res.status(200).send("EVENT_RECEIVED");
   } catch (err) {
     console.error("❌ Webhook Error:", err.message);
@@ -102,7 +139,9 @@ export const receiveWhatsappWebhook = async (req, res) => {
 // 3. Frontend ke liye API jo saare replies dikhayegi
 export const getWhatsappRepliesHistory = async (req, res) => {
   try {
-    const logs = await WhatsappLog.find().sort({ createdAt: -1 });
+    const logs = await WhatsappLog.find({ direction: "inbound" }).sort({
+      createdAt: -1,
+    });
     return res.status(200).json({
       success: true,
       count: logs.length,
