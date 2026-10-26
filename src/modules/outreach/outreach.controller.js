@@ -1,5 +1,47 @@
 import { WhatsappLog } from "./whatsappLog.model.js";
 
+export const processWhatsAppStatuses = async (body) => {
+  if (body.object !== "whatsapp_business_account") return;
+
+  const statuses = (body.entry || []).flatMap((entry) =>
+    (entry.changes || []).flatMap((change) => change.value?.statuses || []),
+  );
+
+  for (const status of statuses) {
+    if (!status.id || !status.status) {
+      console.warn("⚠️ WhatsApp status webhook missing message ID or status");
+      continue;
+    }
+
+    const update = {
+      deliveryStatus: status.status,
+      deliveryStatusUpdatedAt: status.timestamp
+        ? new Date(Number(status.timestamp) * 1000)
+        : new Date(),
+      deliveryErrors: status.errors || [],
+    };
+
+    const result = await WhatsappLog.updateOne(
+      { messageId: status.id },
+      { $set: update },
+    );
+
+    if (result.matchedCount === 0) {
+      console.warn(
+        `⚠️ WhatsApp delivery status has no matching log for message ${status.id}`,
+      );
+    } else {
+      console.log(
+        `📨 WhatsApp message ${status.id}: ${status.status}${
+          status.errors?.length
+            ? ` (${status.errors.map((error) => error.title || error.message || error.code).join("; ")})`
+            : ""
+        }`,
+      );
+    }
+  }
+};
+
 // 1. Meta Webhook Verification (GET Request - Jab aap Meta Developer Dashboard mein URL daalenge)
 export const verifyWhatsappWebhook = (req, res) => {
   const VERIFY_TOKEN = "ecurve_secure_token_999"; // Aap apni marzi ka koi bhi token rakh sakte hain
@@ -25,6 +67,7 @@ export const receiveWhatsappWebhook = async (req, res) => {
     const body = req.body;
 
     if (body.object === "whatsapp_business_account") {
+      await processWhatsAppStatuses(body);
       const entry = body.entry?.[0];
       const changes = entry?.changes?.[0];
       const value = changes?.value;

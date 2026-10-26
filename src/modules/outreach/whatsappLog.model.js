@@ -17,6 +17,19 @@ const whatsappLogSchema = new mongoose.Schema(
     messageId: {
       type: String,
     },
+    templateName: {
+      type: String,
+    },
+    deliveryStatus: {
+      type: String,
+    },
+    deliveryStatusUpdatedAt: {
+      type: Date,
+    },
+    deliveryErrors: {
+      type: [mongoose.Schema.Types.Mixed],
+      default: [],
+    },
     mediaUrl: {
       type: String,
       default: null,

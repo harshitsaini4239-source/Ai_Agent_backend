@@ -18,8 +18,7 @@ export const generatePitchService = async (businessName, category, rating) => {
 
 export const sendWhatsAppMessage = async (
   toPhone,
-  message,
-  mediaUrl = null,
+  templateName = "ecurve_intro",
 ) => {
   try {
     let cleanPhone = String(toPhone).replace(/\D/g, "");
@@ -38,24 +37,11 @@ export const sendWhatsAppMessage = async (
       to: cleanPhone,
     };
 
-    if (message === "hello_world") {
-      payload.type = "template";
-      payload.template = {
-        name: "hello_world",
-        language: { code: "en_US" },
-      };
-    } else if (mediaUrl && mediaUrl.startsWith("http")) {
-      payload.type = "image";
-      payload.image = {
-        link: mediaUrl,
-        caption: message || "ECURVE AI Autonomous Prospect",
-      };
-    } else {
-      payload.type = "text";
-      payload.text = {
-        body: message || "Hello from ECURVE AI Agent",
-      };
-    }
+    payload.type = "template";
+    payload.template = {
+      name: templateName,
+      language: { code: "en" },
+    };
 
     const res = await axios.post(url, payload, {
       headers: {

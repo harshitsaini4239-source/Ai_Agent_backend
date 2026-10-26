@@ -129,6 +129,7 @@ export const sendBulkOutreachController = async (req, res) => {
       channel = "whatsapp",
       message = "",
       templateName = "ECURVE AI Outreach",
+      whatsappTemplateName = "ecurve_intro",
       imageUrl = "",
       mediaUrl = "",
       instagramLink = "",
@@ -239,8 +240,7 @@ export const sendBulkOutreachController = async (req, res) => {
           try {
             waRes = await sendWhatsAppMessage(
               lead.phone,
-              customizedMessage,
-              whatsappMedia,
+              whatsappTemplateName,
             );
           } catch (err) {
             waRes = {
@@ -255,9 +255,10 @@ export const sendBulkOutreachController = async (req, res) => {
           await WhatsAppLog.create({
             phone: lead.phone,
             name: companyName,
-            message: customizedMessage,
+            message: `WhatsApp template: ${whatsappTemplateName}`,
             messageId: waRes?.data?.messages?.[0]?.id,
-            mediaUrl: whatsappMedia,
+            templateName: whatsappTemplateName,
+            mediaUrl: null,
             status: isSuccess ? "Success" : "Failed",
             error: isSuccess ? null : waRes?.error || "Send failed",
           });

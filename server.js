@@ -6,6 +6,7 @@ import { errorHandler } from "./src/middlewares/errorHandler.js";
 import leadsRouter from "./src/modules/leads/leads.routes.js";
 import authRouter from "./src/modules/auth/auth.routes.js";
 import { Lead } from "./src/modules/leads/lead.model.js";
+import { processWhatsAppStatuses } from "./src/modules/outreach/outreach.controller.js";
 
 const app = express();
 
@@ -34,6 +35,7 @@ app.post("/webhook", async (req, res) => {
     const body = req.body;
 
     if (body.object === "whatsapp_business_account") {
+      await processWhatsAppStatuses(body);
       const entry = body.entry?.[0];
       const changes = entry?.changes?.[0];
       const message = changes?.value?.messages?.[0];
@@ -53,7 +55,8 @@ app.post("/webhook", async (req, res) => {
 
     return res.status(200).send("EVENT_RECEIVED");
   } catch (err) {
-    return res.status(200).send("EVENT_RECEIVED");
+    console.error("❌ WhatsApp webhook processing error:", err.message);
+    return res.status(500).send("WEBHOOK_PROCESSING_FAILED");
   }
 });
 
