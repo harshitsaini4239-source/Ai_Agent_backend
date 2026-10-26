@@ -14,6 +14,9 @@ const whatsappLogSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    messageId: {
+      type: String,
+    },
     mediaUrl: {
       type: String,
       default: null,
@@ -28,12 +31,58 @@ const whatsappLogSchema = new mongoose.Schema(
       default: null,
     },
   },
-  { timestamps: true },
+  { timestamps: true, autoIndex: false },
+);
+
+whatsappLogSchema.index(
+  { messageId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { messageId: { $type: "string" } },
+  },
 );
 
 const WhatsAppLog =
   mongoose.models.WhatsAppLog ||
   mongoose.model("WhatsAppLog", whatsappLogSchema);
+
+export const ensureWhatsAppLogIndexes = async () => {
+  const collections = await mongoose.connection.db
+    .listCollections(
+      { name: WhatsAppLog.collection.collectionName },
+      { nameOnly: true },
+    )
+    .toArray();
+
+  if (collections.length === 0) {
+    await WhatsAppLog.createCollection();
+  }
+
+  const indexes = await WhatsAppLog.collection.indexes();
+  const messageIdIndexes = indexes.filter(
+    (index) =>
+      Object.keys(index.key).length === 1 && index.key.messageId === 1,
+  );
+
+  for (const index of messageIdIndexes) {
+    const isExpectedIndex =
+      index.unique === true &&
+      index.partialFilterExpression?.messageId?.$type === "string";
+
+    if (!isExpectedIndex) {
+      await WhatsAppLog.collection.dropIndex(index.name);
+    }
+  }
+
+  await WhatsAppLog.collection.createIndex(
+    { messageId: 1 },
+    {
+      name: "messageId_1",
+      unique: true,
+      partialFilterExpression: { messageId: { $type: "string" } },
+    },
+  );
+};
 
 export const WhatsappLog = WhatsAppLog;
 export { WhatsAppLog };

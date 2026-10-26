@@ -235,39 +235,32 @@ export const sendBulkOutreachController = async (req, res) => {
           lead.phone &&
           lead.phone !== "Not Available"
         ) {
+          let waRes;
           try {
-            const waRes = await sendWhatsAppMessage(
+            waRes = await sendWhatsAppMessage(
               lead.phone,
               customizedMessage,
               whatsappMedia,
             );
-            leadResult.channels.whatsapp = waRes;
-
-            const isSuccess = waRes && waRes.success !== false;
-
-            await WhatsAppLog.create({
-              phone: lead.phone,
-              name: companyName,
-              message: customizedMessage,
-              mediaUrl: whatsappMedia,
-              status: isSuccess ? "Success" : "Failed",
-              error: isSuccess ? null : waRes?.error || "Send failed",
-            });
           } catch (err) {
-            leadResult.channels.whatsapp = {
+            waRes = {
               success: false,
               error: err.message,
             };
-
-            await WhatsAppLog.create({
-              phone: lead.phone,
-              name: companyName,
-              message: customizedMessage,
-              mediaUrl: whatsappMedia,
-              status: "Failed",
-              error: err.message,
-            });
           }
+
+          leadResult.channels.whatsapp = waRes;
+          const isSuccess = waRes?.success === true;
+
+          await WhatsAppLog.create({
+            phone: lead.phone,
+            name: companyName,
+            message: customizedMessage,
+            messageId: waRes?.data?.messages?.[0]?.id,
+            mediaUrl: whatsappMedia,
+            status: isSuccess ? "Success" : "Failed",
+            error: isSuccess ? null : waRes?.error || "Send failed",
+          });
         }
 
         return leadResult;

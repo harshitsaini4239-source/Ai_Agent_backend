@@ -74,7 +74,16 @@ app.get("/health", (req, res) => {
 
 app.use(errorHandler);
 
-app.listen(ENV.PORT, async () => {
-  console.log(`🚀 [BACKEND ONLINE] http://localhost:${ENV.PORT}`);
-  await connectDB();
-});
+const startServer = async () => {
+  try {
+    await connectDB();
+    app.listen(ENV.PORT, () => {
+      console.log(`🚀 [BACKEND ONLINE] http://localhost:${ENV.PORT}`);
+    });
+  } catch (err) {
+    console.error("❌ [Backend Startup Error]:", err.message);
+    process.exitCode = 1;
+  }
+};
+
+startServer();
