@@ -1,5 +1,9 @@
 import { WhatsappLog } from "./whatsappLog.model.js";
 import { Lead } from "../leads/lead.model.js";
+import {
+  getWhatsAppTemplates,
+  sendWhatsAppMessage,
+} from "./outreach.service.js";
 
 export const processWhatsAppStatuses = async (body) => {
   if (body.object !== "whatsapp_business_account") return;
@@ -150,4 +154,73 @@ export const getWhatsappRepliesHistory = async (req, res) => {
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
+};
+
+export const getWhatsAppTemplatesController = async (req, res) => {
+  try {
+    const templates = await getWhatsAppTemplates();
+    return res.status(200).json({
+      success: true,
+      count: templates.length,
+      data: templates,
+    });
+  } catch (err) {
+    console.error(
+      "WhatsApp template fetch failed:",
+      err.response?.data || err.message,
+    );
+    return res.status(err.response ? 502 : 503).json({
+      success: false,
+      message: err.response?.data?.error?.message || err.message,
+    });
+  }
+};
+
+export const sendWhatsAppTemplateController = async (req, res) => {
+  const { to, templateName, languageCode = "en", components = [] } =
+    req.body || {};
+
+  if (
+    typeof to !== "string" ||
+    !to.replace(/\D/g, "") ||
+    typeof templateName !== "string" ||
+    !templateName.trim() ||
+    typeof languageCode !== "string" ||
+    !languageCode.trim() ||
+    !Array.isArray(components)
+  ) {
+    return res.status(400).json({
+      success: false,
+      message:
+        "to, templateName, languageCode, and an array of components are required",
+    });
+  }
+
+  const result = await sendWhatsAppMessage(to, templateName.trim(), {
+    languageCode: languageCode.trim(),
+    components,
+  });
+
+  const successful = result.success === true;
+  const responseMessageId = result.data?.messages?.[0]?.id;
+
+  try {
+    await WhatsappLog.create({
+      phone: to.replace(/\D/g, ""),
+      message: `WhatsApp template: ${templateName.trim()}`,
+      messageId: responseMessageId,
+      templateName: templateName.trim(),
+      status: successful ? "Success" : "Failed",
+      error: successful ? null : result.error || "Send failed",
+    });
+  } catch (err) {
+    console.error("Failed to save WhatsApp template send log:", err.message);
+  }
+
+  return res.status(successful ? 200 : 502).json({
+    success: successful,
+    ...(successful
+      ? { data: result.data }
+      : { message: result.error || "WhatsApp template send failed" }),
+  });
 };

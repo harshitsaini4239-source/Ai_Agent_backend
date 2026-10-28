@@ -130,6 +130,8 @@ export const sendBulkOutreachController = async (req, res) => {
       message = "",
       templateName = "ECURVE AI Outreach",
       whatsappTemplateName = "ecurve_intro",
+      whatsappTemplateLanguage = "en",
+      whatsappTemplateComponents = [],
       imageUrl = "",
       mediaUrl = "",
       instagramLink = "",
@@ -241,6 +243,10 @@ export const sendBulkOutreachController = async (req, res) => {
             waRes = await sendWhatsAppMessage(
               lead.phone,
               whatsappTemplateName,
+              {
+                languageCode: whatsappTemplateLanguage,
+                components: whatsappTemplateComponents,
+              },
             );
           } catch (err) {
             waRes = {

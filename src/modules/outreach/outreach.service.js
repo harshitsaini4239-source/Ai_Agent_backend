@@ -16,12 +16,56 @@ export const generatePitchService = async (businessName, category, rating) => {
   }
 };
 
+export const getWhatsAppTemplates = async () => {
+  const { TOKEN, BUSINESS_ACCOUNT_ID } = ENV.WHATSAPP;
+  if (!TOKEN || !BUSINESS_ACCOUNT_ID) {
+    throw new Error(
+      "WhatsApp template listing requires WHATSAPP_ACCESS_TOKEN and WHATSAPP_BUSINESS_ACCOUNT_ID",
+    );
+  }
+
+  const url = `https://graph.facebook.com/v20.0/${BUSINESS_ACCOUNT_ID}/message_templates`;
+  const templates = [];
+  let after;
+
+  do {
+    const res = await axios.get(url, {
+      headers: { Authorization: `Bearer ${TOKEN}` },
+      params: {
+        fields: "name,status,category,language,components",
+        limit: 100,
+        ...(after ? { after } : {}),
+      },
+      timeout: 8000,
+    });
+
+    templates.push(...(res.data.data || []));
+    after = res.data.paging?.next
+      ? res.data.paging.cursors?.after
+      : null;
+  } while (after);
+
+  return templates;
+};
+
 export const sendWhatsAppMessage = async (
   toPhone,
   templateName = "ecurve_intro",
+  { languageCode = "en", components = [] } = {},
 ) => {
   try {
     let cleanPhone = String(toPhone).replace(/\D/g, "");
+    if (!cleanPhone) {
+      return { success: false, error: "Invalid WhatsApp phone number" };
+    }
+
+    if (!ENV.WHATSAPP.TOKEN || !ENV.WHATSAPP.PHONE_ID) {
+      return {
+        success: false,
+        error:
+          "WhatsApp sending requires WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID",
+      };
+    }
 
     if (cleanPhone.startsWith("0")) {
       cleanPhone = "91" + cleanPhone.slice(1);
@@ -40,7 +84,8 @@ export const sendWhatsAppMessage = async (
     payload.type = "template";
     payload.template = {
       name: templateName,
-      language: { code: "en" },
+      language: { code: languageCode },
+      ...(components.length ? { components } : {}),
     };
 
     const res = await axios.post(url, payload, {

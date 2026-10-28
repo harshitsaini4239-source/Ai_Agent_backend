@@ -10,6 +10,7 @@ export const ENV = {
   WHATSAPP: {
     TOKEN: process.env.WHATSAPP_ACCESS_TOKEN,
     PHONE_ID: process.env.WHATSAPP_PHONE_NUMBER_ID,
+    BUSINESS_ACCOUNT_ID: process.env.WHATSAPP_BUSINESS_ACCOUNT_ID,
     ENABLED: process.env.ENABLE_WHATSAPP_OUTREACH === "true",
   },
   SMTP: {

@@ -14,6 +14,8 @@ import {
   verifyWhatsappWebhook,
   receiveWhatsappWebhook,
   getWhatsappRepliesHistory,
+  getWhatsAppTemplatesController,
+  sendWhatsAppTemplateController,
 } from "../outreach/outreach.controller.js";
 
 import { protect } from "../../middlewares/auth.middleware.js";
@@ -39,6 +41,8 @@ router.post(
 
 router.get("/outreach/history", protect, getSentEmailsHistory);
 router.get("/outreach/whatsapp-history", protect, getSentWhatsAppHistory);
+router.get("/whatsapp/templates", protect, getWhatsAppTemplatesController);
+router.post("/whatsapp/send", protect, sendWhatsAppTemplateController);
 
 router.get("/whatsapp/webhook", verifyWhatsappWebhook);
 router.post("/whatsapp/webhook", receiveWhatsappWebhook);
