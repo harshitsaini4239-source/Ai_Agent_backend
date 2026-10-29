@@ -6,6 +6,25 @@ import {
 } from "./outreach.service.js";
 import { ENV } from "../../config/env.js";
 
+const getWhatsAppMessageBody = (message) => {
+  switch (message.type) {
+    case "text":
+      return typeof message.text?.body === "string" ? message.text.body : null;
+    case "button":
+      return typeof message.button?.text === "string"
+        ? message.button.text
+        : null;
+    case "interactive": {
+      const reply =
+        message.interactive?.button_reply?.title ||
+        message.interactive?.list_reply?.title;
+      return typeof reply === "string" ? reply : null;
+    }
+    default:
+      return "[Media / Non-text Message]";
+  }
+};
+
 export const processWhatsAppStatuses = async (body) => {
   if (body.object !== "whatsapp_business_account") return;
 
@@ -69,12 +88,13 @@ export const processWhatsAppIncomingMessages = async (body) => {
       continue;
     }
 
-    const messageBody =
-      message.text?.body ||
-      message.button?.text ||
-      message.interactive?.button_reply?.title ||
-      message.interactive?.list_reply?.title ||
-      "[Media / Non-text Message]";
+    const messageBody = getWhatsAppMessageBody(message);
+    if (messageBody === null) {
+      console.warn(
+        `⚠️ WhatsApp ${message.type || "unknown"} message has no text body`,
+      );
+      continue;
+    }
 
     await WhatsappLog.findOneAndUpdate(
       { messageId: message.id },
