@@ -4,6 +4,7 @@ import {
   getWhatsAppTemplates,
   sendWhatsAppMessage,
 } from "./outreach.service.js";
+import { ENV } from "../../config/env.js";
 
 export const processWhatsAppStatuses = async (body) => {
   if (body.object !== "whatsapp_business_account") return;
@@ -112,21 +113,27 @@ export const processWhatsAppWebhook = async (body) => {
 
 // 1. Meta Webhook Verification (GET Request - Jab aap Meta Developer Dashboard mein URL daalenge)
 export const verifyWhatsappWebhook = (req, res) => {
-  const VERIFY_TOKEN = "ecurve_secure_token_999"; // Aap apni marzi ka koi bhi token rakh sakte hain
-
   const mode = req.query["hub.mode"];
   const token = req.query["hub.verify_token"];
   const challenge = req.query["hub.challenge"];
 
-  if (mode && token) {
-    if (mode === "subscribe" && token === VERIFY_TOKEN) {
-      console.log("✅ WHATSAPP WEBHOOK_VERIFIED");
-      return res.status(200).send(challenge);
-    } else {
-      return res.sendStatus(403);
-    }
+  if (!ENV.WHATSAPP.WEBHOOK_VERIFY_TOKEN) {
+    console.error(
+      "WhatsApp webhook verification failed: WHATSAPP_WEBHOOK_VERIFY_TOKEN is not configured",
+    );
+    return res.status(503).send("Webhook verification is not configured");
   }
-  return res.sendStatus(400);
+
+  if (
+    mode === "subscribe" &&
+    token === ENV.WHATSAPP.WEBHOOK_VERIFY_TOKEN &&
+    typeof challenge === "string"
+  ) {
+    console.log("✅ WHATSAPP WEBHOOK_VERIFIED");
+    return res.status(200).send(challenge);
+  }
+
+  return res.sendStatus(403);
 };
 
 // 2. Incoming Message Receiver (POST Request - Jab user WhatsApp par reply karega)

@@ -8,6 +8,7 @@ import authRouter from "./src/modules/auth/auth.routes.js";
 import {
   getWhatsappRepliesHistory,
   processWhatsAppWebhook,
+  verifyWhatsappWebhook,
 } from "./src/modules/outreach/outreach.controller.js";
 
 const app = express();
@@ -18,22 +19,37 @@ app.use(express.json());
 app.use("/api/auth", authRouter);
 app.use("/api/leads", leadsRouter);
 
-app.get("/webhook", (req, res) => {
-  const mode = req.query["hub.mode"];
-  const token = req.query["hub.verify_token"];
-  const challenge = req.query["hub.challenge"];
-
-  const MY_VERIFY_TOKEN = "hfBERvvdqPKCNZbVZVwLjRpmfnhjQDAU";
-
-  if (mode === "subscribe" && token === MY_VERIFY_TOKEN) {
-    return res.status(200).send(challenge);
-  }
-
-  return res.sendStatus(403);
-});
+app.get("/webhook", verifyWhatsappWebhook);
 
 app.post("/webhook", async (req, res) => {
   try {
+    const entries = Array.isArray(req.body?.entry) ? req.body.entry : [];
+    const changes = entries.flatMap((entry) =>
+      Array.isArray(entry.changes) ? entry.changes : [],
+    );
+    console.log(
+      "📨 WhatsApp webhook POST received:",
+      JSON.stringify({
+        object: req.body?.object || null,
+        fields: changes.map((change) => change.field || "unknown"),
+        messages: changes.reduce(
+          (count, change) =>
+            count +
+            (Array.isArray(change.value?.messages)
+              ? change.value.messages.length
+              : 0),
+          0,
+        ),
+        statuses: changes.reduce(
+          (count, change) =>
+            count +
+            (Array.isArray(change.value?.statuses)
+              ? change.value.statuses.length
+              : 0),
+          0,
+        ),
+      }),
+    );
     await processWhatsAppWebhook(req.body);
     return res.status(200).send("EVENT_RECEIVED");
   } catch (err) {
