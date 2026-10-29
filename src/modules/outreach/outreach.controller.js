@@ -170,13 +170,24 @@ export const receiveWhatsappWebhook = async (req, res) => {
 // 3. Frontend ke liye API jo saare replies dikhayegi
 export const getWhatsappRepliesHistory = async (req, res) => {
   try {
-    const logs = await WhatsappLog.find({ direction: "inbound" }).sort({
-      createdAt: -1,
-    });
+    const logs = await WhatsappLog.find({ direction: "inbound" })
+      .select("_id messageId name phone message direction status createdAt")
+      .sort({ createdAt: -1 })
+      .lean();
+
     return res.status(200).json({
       success: true,
       count: logs.length,
-      data: logs,
+      data: logs.map((log) => ({
+        id: log._id,
+        messageId: log.messageId,
+        name: log.name,
+        phone: log.phone,
+        message: log.message,
+        direction: log.direction,
+        status: log.status,
+        createdAt: log.createdAt,
+      })),
     });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
