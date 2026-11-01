@@ -48,6 +48,40 @@ export const getWhatsAppTemplates = async () => {
   return templates;
 };
 
+export const getWhatsAppMedia = async (mediaId) => {
+  const { TOKEN } = ENV.WHATSAPP;
+  if (!TOKEN) {
+    throw new Error("WhatsApp media download requires WHATSAPP_ACCESS_TOKEN");
+  }
+
+  const mediaResponse = await axios.get(
+    `https://graph.facebook.com/v20.0/${encodeURIComponent(mediaId)}`,
+    {
+      headers: { Authorization: `Bearer ${TOKEN}` },
+      timeout: 8000,
+    },
+  );
+  const mediaUrl = new URL(mediaResponse.data.url);
+  if (
+    mediaUrl.protocol !== "https:" ||
+    mediaUrl.hostname !== "lookaside.fbsbx.com"
+  ) {
+    throw new Error("WhatsApp returned an unexpected media download URL");
+  }
+
+  const fileResponse = await axios.get(mediaUrl.href, {
+    headers: { Authorization: `Bearer ${TOKEN}` },
+    responseType: "stream",
+    timeout: 15000,
+  });
+
+  return {
+    stream: fileResponse.data,
+    mimeType: fileResponse.headers["content-type"] || mediaResponse.data.mime_type,
+    filename: mediaResponse.data.filename,
+  };
+};
+
 export const sendWhatsAppMessage = async (
   toPhone,
   templateName = "ecurve_intro",

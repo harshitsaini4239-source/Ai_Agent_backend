@@ -14,6 +14,7 @@ import {
   verifyWhatsappWebhook,
   receiveWhatsappWebhook,
   getWhatsappRepliesHistory,
+  getWhatsappReplyMedia,
   getWhatsAppTemplatesController,
   sendWhatsAppTemplateController,
 } from "../outreach/outreach.controller.js";
@@ -47,5 +48,6 @@ router.post("/whatsapp/send", protect, sendWhatsAppTemplateController);
 router.get("/whatsapp/webhook", verifyWhatsappWebhook);
 router.post("/whatsapp/webhook", receiveWhatsappWebhook);
 router.get("/whatsapp/replies", protect, getWhatsappRepliesHistory);
+router.get("/whatsapp/media/:messageId", protect, getWhatsappReplyMedia);
 
 export default router;

@@ -39,6 +39,14 @@ const whatsappLogSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    media: {
+      id: { type: String, default: null },
+      type: { type: String, default: null },
+      mimeType: { type: String, default: null },
+      filename: { type: String, default: null },
+      sha256: { type: String, default: null },
+      caption: { type: String, default: null },
+    },
     status: {
       type: String,
       enum: ["Success", "Failed"],

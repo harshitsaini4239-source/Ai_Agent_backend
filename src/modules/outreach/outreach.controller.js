@@ -2,6 +2,7 @@ import { WhatsappLog } from "./whatsappLog.model.js";
 import { Lead } from "../leads/lead.model.js";
 import {
   getWhatsAppTemplates,
+  getWhatsAppMedia,
   sendWhatsAppMessage,
 } from "./outreach.service.js";
 import { ENV } from "../../config/env.js";
@@ -23,6 +24,26 @@ const getWhatsAppMessageBody = (message) => {
     default:
       return "[Media / Non-text Message]";
   }
+};
+
+const getWhatsAppMediaDetails = (message) => {
+  if (
+    !["image", "video", "audio", "document", "sticker"].includes(message.type)
+  ) {
+    return null;
+  }
+
+  const media = message[message.type];
+  if (!media || typeof media.id !== "string") return null;
+
+  return {
+    id: media.id,
+    type: message.type,
+    mimeType: media.mime_type || null,
+    filename: media.filename || null,
+    sha256: media.sha256 || null,
+    caption: media.caption || null,
+  };
 };
 
 export const processWhatsAppStatuses = async (body) => {
@@ -89,6 +110,7 @@ export const processWhatsAppIncomingMessages = async (body) => {
     }
 
     const messageBody = getWhatsAppMessageBody(message);
+    const media = getWhatsAppMediaDetails(message);
     if (messageBody === null) {
       console.warn(
         `⚠️ WhatsApp ${message.type || "unknown"} message has no text body`,
@@ -105,6 +127,7 @@ export const processWhatsAppIncomingMessages = async (body) => {
           message: messageBody,
           status: "Success",
           direction: "inbound",
+          media,
         },
       },
       { upsert: true, new: true, setDefaultsOnInsert: true },
@@ -171,7 +194,9 @@ export const receiveWhatsappWebhook = async (req, res) => {
 export const getWhatsappRepliesHistory = async (req, res) => {
   try {
     const logs = await WhatsappLog.find({ direction: "inbound" })
-      .select("_id messageId name phone message direction status createdAt")
+      .select(
+        "_id messageId name phone message direction status media createdAt",
+      )
       .sort({ createdAt: -1 })
       .lean();
 
@@ -186,11 +211,75 @@ export const getWhatsappRepliesHistory = async (req, res) => {
         message: log.message,
         direction: log.direction,
         status: log.status,
+        media: log.media?.id
+          ? {
+              type: log.media.type,
+              mimeType: log.media.mimeType,
+              filename: log.media.filename,
+              caption: log.media.caption,
+              url: `/api/leads/whatsapp/media/${encodeURIComponent(log.messageId)}`,
+            }
+          : null,
         createdAt: log.createdAt,
       })),
     });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+export const getWhatsappReplyMedia = async (req, res) => {
+  try {
+    const log = await WhatsappLog.findOne({
+      messageId: req.params.messageId,
+      direction: "inbound",
+    })
+      .select("media")
+      .lean();
+
+    if (!log?.media?.id) {
+      return res.status(404).json({
+        success: false,
+        message: "Media not found for this WhatsApp message",
+      });
+    }
+
+    const { stream, mimeType, filename } = await getWhatsAppMedia(log.media.id);
+    const safeFilename = (filename || `whatsapp-${log.media.type}`)
+      .replace(/[\r\n"\\/]/g, "_")
+      .slice(0, 180);
+    const disposition =
+      ["image", "video", "audio"].includes(log.media.type)
+        ? "inline"
+        : "attachment";
+
+    res.setHeader(
+      "Content-Type",
+      mimeType || log.media.mimeType || "application/octet-stream",
+    );
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Security-Policy", "sandbox");
+    res.setHeader(
+      "Content-Disposition",
+      `${disposition}; filename="${safeFilename}"`,
+    );
+    stream.on("error", (err) => {
+      console.error("WhatsApp media stream failed:", err.message);
+      if (!res.headersSent) {
+        res
+          .status(502)
+          .json({ success: false, message: "Media download failed" });
+      } else {
+        res.destroy(err);
+      }
+    });
+    return stream.pipe(res);
+  } catch (err) {
+    console.error("WhatsApp media fetch failed:", err.response?.data || err.message);
+    return res.status(err.response ? 502 : 503).json({
+      success: false,
+      message: err.response?.data?.error?.message || err.message,
+    });
   }
 };
 
