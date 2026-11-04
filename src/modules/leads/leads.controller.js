@@ -98,9 +98,18 @@ export const getLeads = async (req, res) => {
       .status(200)
       .json({ success: true, count: data.length, data: data });
   } catch (err) {
+    console.error(
+      "Lead extraction failed:",
+      err.googleStatus || err.code || "UNKNOWN_ERROR",
+      err.message,
+    );
     return res
-      .status(500)
-      .json({ success: false, message: "Lead extraction failed" });
+      .status(err.googleStatus ? 502 : 500)
+      .json({
+        success: false,
+        message: "Lead extraction failed",
+        error: err.googleStatus || err.code || "INTERNAL_ERROR",
+      });
   }
 };
 

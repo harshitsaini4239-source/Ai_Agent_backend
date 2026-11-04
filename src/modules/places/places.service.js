@@ -6,6 +6,32 @@ import { ENV } from "../../config/env.js";
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const httpsAgent = new https.Agent({ rejectUnauthorized: false });
 
+const createPlacesError = (status, message) => {
+  const error = new Error(
+    `Google Places API error: ${status || "UNKNOWN_STATUS"}${message ? ` - ${message}` : ""}`,
+  );
+  error.code = status || "GOOGLE_PLACES_UNKNOWN_ERROR";
+  error.googleStatus = status || "UNKNOWN_STATUS";
+  return error;
+};
+
+const validatePlacesResponse = (data, operation) => {
+  if (data?.status === "OK" || data?.status === "ZERO_RESULTS") return;
+  throw createPlacesError(
+    data?.status,
+    data?.error_message || `Google Places ${operation} request failed`,
+  );
+};
+
+const validateGoogleMapsApiKey = () => {
+  if (!ENV.GOOGLE_MAPS_API_KEY) {
+    const error = new Error("GOOGLE_MAPS_API_KEY is not configured on the server");
+    error.code = "GOOGLE_MAPS_API_KEY_MISSING";
+    error.googleStatus = "KEY_MISSING";
+    throw error;
+  }
+};
+
 export const getCitySuggestions = async (input) => {
   if (!input || input.trim() === "") return [];
   try {
@@ -90,8 +116,11 @@ const scrapeWebsiteEmail = async (websiteUrl) => {
 };
 
 export const searchGooglePlaces = async (city, category) => {
+  validateGoogleMapsApiKey();
+
   try {
     let allResults = [];
+    const queryErrors = [];
 
     const dynamicQueries = [
       `${category} in ${city}`,
@@ -112,6 +141,7 @@ export const searchGooglePlaces = async (city, category) => {
         )}&key=${ENV.GOOGLE_MAPS_API_KEY}`;
 
         const response = await axios.get(url);
+        validatePlacesResponse(response.data, "text search");
         if (response.data?.results && response.data.results.length > 0) {
           allResults.push(...response.data.results);
           console.log(
@@ -120,11 +150,25 @@ export const searchGooglePlaces = async (city, category) => {
         }
         await delay(500);
       } catch (qErr) {
-        console.warn(`Query failed for "${query}":`, qErr.message);
+        const error =
+          qErr.googleStatus || qErr.code === "GOOGLE_MAPS_API_KEY_MISSING"
+            ? qErr
+            : createPlacesError(
+                qErr.response?.data?.status ||
+                  `HTTP_${qErr.response?.status || "NETWORK_ERROR"}`,
+                qErr.response?.data?.error_message,
+              );
+        queryErrors.push(error);
+        console.warn(
+          `Google Places query failed for "${query}": ${error.googleStatus}`,
+        );
       }
     }
 
-    if (allResults.length === 0) return [];
+    if (allResults.length === 0) {
+      if (queryErrors.length > 0) throw queryErrors[0];
+      return [];
+    }
 
     // Remove duplicates based on place_id
     const uniqueMap = new Map();
@@ -179,7 +223,11 @@ export const searchGooglePlaces = async (city, category) => {
     );
     return leads;
   } catch (err) {
-    console.error("Fully Dynamic Scraper Error:", err.message);
-    return [];
+    console.error(
+      "Google Places lead search failed:",
+      err.googleStatus || err.code || "UNKNOWN_ERROR",
+      err.message,
+    );
+    throw err;
   }
 };
