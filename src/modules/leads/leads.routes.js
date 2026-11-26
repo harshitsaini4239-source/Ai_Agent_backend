@@ -18,6 +18,7 @@ import {
   getWhatsAppTemplatesController,
   sendWhatsAppTemplateController,
 } from "../outreach/outreach.controller.js";
+import { getOutreachStats } from "../outreach/outreachStats.controller.js";
 
 import { protect } from "../../middlewares/auth.middleware.js";
 
@@ -42,6 +43,7 @@ router.post(
 
 router.get("/outreach/history", protect, getSentEmailsHistory);
 router.get("/outreach/whatsapp-history", protect, getSentWhatsAppHistory);
+router.get("/outreach/stats", protect, getOutreachStats);
 router.get("/whatsapp/templates", protect, getWhatsAppTemplatesController);
 router.post("/whatsapp/send", protect, sendWhatsAppTemplateController);
 
