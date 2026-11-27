@@ -154,6 +154,7 @@ export const sendEmailMessage = async (
   bannerFile,
   instagramLink = null,
   calendarLink = null,
+  category = "Uncategorized",
 ) => {
   if (!toEmail || toEmail === "Not Available" || !toEmail.includes("@")) {
     return { success: false, error: "Invalid email" };
@@ -295,6 +296,7 @@ export const sendEmailMessage = async (
       await EmailLog.create({
         recipientEmail: toEmail,
         recipientName: "Business Partner",
+        category: category || "Uncategorized",
         subject: subject || "ECURVE AI Outreach",
         message: textMessage,
         status: "Success",
@@ -309,6 +311,7 @@ export const sendEmailMessage = async (
     try {
       await EmailLog.create({
         recipientEmail: toEmail,
+        category: category || "Uncategorized",
         subject: subject || "ECURVE AI Outreach",
         message: textMessage,
         status: "Failed",

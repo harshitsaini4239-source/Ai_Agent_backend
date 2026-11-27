@@ -10,6 +10,10 @@ const whatsappLogSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    category: {
+      type: String,
+      default: "Uncategorized",
+    },
     message: {
       type: String,
       default: "",

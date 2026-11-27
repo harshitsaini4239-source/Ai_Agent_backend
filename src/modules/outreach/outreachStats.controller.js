@@ -76,6 +76,13 @@ const getSuccessfulDailySends = async (Model, match, timeZone) =>
             },
           },
           hour: { $hour: { date: "$createdAt", timezone: timeZone } },
+          category: {
+            $cond: [
+              { $in: [{ $ifNull: ["$category", ""] }, ["", "Uncategorized"]] },
+              "Uncategorized",
+              "$category",
+            ],
+          },
         },
         count: { $sum: 1 },
       },
@@ -92,8 +99,8 @@ const getDailyBreakdown = (startDate, endDate, whatsappSends, emailSends) => {
   ) {
     days.set(date, {
       date,
-      whatsapp: { count: 0, byHour: [] },
-      email: { count: 0, byHour: [] },
+      whatsapp: { count: 0, byHour: [], byCategory: [] },
+      email: { count: 0, byHour: [], byCategory: [] },
     });
   }
 
@@ -103,10 +110,22 @@ const getDailyBreakdown = (startDate, endDate, whatsappSends, emailSends) => {
       if (!daily) continue;
 
       daily[channel].count += send.count;
-      daily[channel].byHour.push({
-        hour: `${String(send._id.hour).padStart(2, "0")}:00`,
-        count: send.count,
-      });
+      const hour = `${String(send._id.hour).padStart(2, "0")}:00`;
+      const hourlyCount = daily[channel].byHour.find(
+        (item) => item.hour === hour,
+      );
+      if (hourlyCount) hourlyCount.count += send.count;
+      else daily[channel].byHour.push({ hour, count: send.count });
+
+      const categoryCount = daily[channel].byCategory.find(
+        (item) => item.category === send._id.category,
+      );
+      if (categoryCount) categoryCount.count += send.count;
+      else
+        daily[channel].byCategory.push({
+          category: send._id.category,
+          count: send.count,
+        });
     }
   };
 
@@ -119,22 +138,50 @@ const getDailyBreakdown = (startDate, endDate, whatsappSends, emailSends) => {
   }));
 };
 
-const getPeriodTotals = (daily) =>
-  daily.reduce(
-    (totals, item) => ({
-      whatsapp: totals.whatsapp + item.whatsapp.count,
-      email: totals.email + item.email.count,
-      total: totals.total + item.totalCount,
-    }),
-    { whatsapp: 0, email: 0, total: 0 },
-  );
+const getPeriodTotals = (daily) => {
+  const totals = {
+    whatsapp: 0,
+    email: 0,
+    total: 0,
+    whatsappByCategory: new Map(),
+    emailByCategory: new Map(),
+  };
+
+  for (const item of daily) {
+    totals.whatsapp += item.whatsapp.count;
+    totals.email += item.email.count;
+    totals.total += item.totalCount;
+
+    for (const [channel, key] of [
+      ["whatsapp", "whatsappByCategory"],
+      ["email", "emailByCategory"],
+    ]) {
+      for (const category of item[channel].byCategory) {
+        totals[key].set(
+          category.category,
+          (totals[key].get(category.category) || 0) + category.count,
+        );
+      }
+    }
+  }
+
+  return {
+    ...totals,
+    whatsappByCategory: [...totals.whatsappByCategory].map(
+      ([category, count]) => ({ category, count }),
+    ),
+    emailByCategory: [...totals.emailByCategory].map(
+      ([category, count]) => ({ category, count }),
+    ),
+  };
+};
 
 const getTodaySends = async (Model, match, timeZone, channel) => {
   const logs = await Model.find(match)
     .select(
       channel === "whatsapp"
-        ? "phone messageId templateName createdAt"
-        : "recipientEmail subject createdAt",
+        ? "phone messageId templateName category createdAt"
+        : "recipientEmail subject category createdAt",
     )
     .sort({ createdAt: 1 })
     .lean();
@@ -145,8 +192,13 @@ const getTodaySends = async (Model, match, timeZone, channel) => {
           recipient: log.phone,
           messageId: log.messageId || null,
           templateName: log.templateName || null,
+          category: log.category || "Uncategorized",
         }
-      : { recipient: log.recipientEmail, subject: log.subject }),
+      : {
+          recipient: log.recipientEmail,
+          subject: log.subject,
+          category: log.category || "Uncategorized",
+        }),
     sentAt: log.createdAt,
     time: new Intl.DateTimeFormat("en-GB", {
       timeZone,
@@ -174,6 +226,29 @@ export const getOutreachStats = async (req, res) => {
   try {
     const now = new Date();
     const today = getDateKey(now, timeZone);
+    const { from, to } = req.query;
+    const hasDateRange = from !== undefined || to !== undefined;
+    const isDateKey = (value) =>
+      typeof value === "string" &&
+      /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+      !Number.isNaN(Date.parse(`${value}T00:00:00.000Z`)) &&
+      new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value;
+
+    if (
+      hasDateRange &&
+      (!isDateKey(from) ||
+        !isDateKey(to) ||
+        from > to ||
+        to > today ||
+        shiftDateKey(from, 366) < to)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Provide valid from and to dates (YYYY-MM-DD), with from <= to, no future dates, and a maximum range of 367 days.",
+      });
+    }
+
     const weekStart = shiftDateKey(today, -6);
     const monthStart = `${today.slice(0, 7)}-01`;
     const todayStart = getZonedMidnightUtc(today, timeZone);
@@ -182,16 +257,23 @@ export const getOutreachStats = async (req, res) => {
       timeZone,
     );
     const monthStartUtc = getZonedMidnightUtc(monthStart, timeZone);
-    const monthQueryStart = new Date(monthStartUtc.getTime() - 24 * 60 * 60 * 1000);
+    const rangeStartUtc = hasDateRange
+      ? getZonedMidnightUtc(from, timeZone)
+      : monthStartUtc;
+    const queryStartUtc =
+      rangeStartUtc < monthStartUtc ? rangeStartUtc : monthStartUtc;
+    const queryStart = new Date(
+      queryStartUtc.getTime() - 24 * 60 * 60 * 1000,
+    );
 
     const whatsappMatch = {
       status: "Success",
       direction: "outbound",
-      createdAt: { $gte: monthQueryStart, $lte: now },
+      createdAt: { $gte: queryStart, $lte: now },
     };
     const emailMatch = {
       status: "Success",
-      createdAt: { $gte: monthQueryStart, $lte: now },
+      createdAt: { $gte: queryStart, $lte: now },
     };
 
     const [whatsappByDay, emailByDay, todayWhatsapp, todayEmail] =
@@ -231,6 +313,10 @@ export const getOutreachStats = async (req, res) => {
     const todayDaily = monthDaily.find((daily) => daily.date === today);
     const weeklyTotals = getPeriodTotals(weekDaily);
     const monthlyTotals = getPeriodTotals(monthDaily);
+    const rangeDaily = hasDateRange
+      ? getDailyBreakdown(from, to, whatsappByDay, emailByDay)
+      : null;
+    const rangeTotals = rangeDaily ? getPeriodTotals(rangeDaily) : null;
 
     return res.status(200).json({
       success: true,
@@ -241,6 +327,8 @@ export const getOutreachStats = async (req, res) => {
         whatsappCount: todayDaily.whatsapp.count,
         emailCount: todayDaily.email.count,
         totalCount: todayDaily.totalCount,
+        whatsappByCategory: todayDaily.whatsapp.byCategory,
+        emailByCategory: todayDaily.email.byCategory,
         whatsapp: { count: todayWhatsapp.length, sent: todayWhatsapp },
         email: { count: todayEmail.length, sent: todayEmail },
       },
@@ -250,6 +338,8 @@ export const getOutreachStats = async (req, res) => {
         whatsappCount: weeklyTotals.whatsapp,
         emailCount: weeklyTotals.email,
         totalCount: weeklyTotals.total,
+        whatsappByCategory: weeklyTotals.whatsappByCategory,
+        emailByCategory: weeklyTotals.emailByCategory,
         daily: weekDaily,
       },
       monthly: {
@@ -259,8 +349,24 @@ export const getOutreachStats = async (req, res) => {
         whatsappCount: monthlyTotals.whatsapp,
         emailCount: monthlyTotals.email,
         totalCount: monthlyTotals.total,
+        whatsappByCategory: monthlyTotals.whatsappByCategory,
+        emailByCategory: monthlyTotals.emailByCategory,
         daily: monthDaily,
       },
+      ...(rangeDaily
+        ? {
+            range: {
+              from,
+              to,
+              whatsappCount: rangeTotals.whatsapp,
+              emailCount: rangeTotals.email,
+              totalCount: rangeTotals.total,
+              whatsappByCategory: rangeTotals.whatsappByCategory,
+              emailByCategory: rangeTotals.emailByCategory,
+              daily: rangeDaily,
+            },
+          }
+        : {}),
     });
   } catch (err) {
     console.error("Failed to fetch outreach stats:", err.message);

@@ -304,8 +304,13 @@ export const getWhatsAppTemplatesController = async (req, res) => {
 };
 
 export const sendWhatsAppTemplateController = async (req, res) => {
-  const { to, templateName, languageCode = "en", components = [] } =
-    req.body || {};
+  const {
+    to,
+    templateName,
+    languageCode = "en",
+    components = [],
+    category = "Uncategorized",
+  } = req.body || {};
 
   if (
     typeof to !== "string" ||
@@ -334,6 +339,10 @@ export const sendWhatsAppTemplateController = async (req, res) => {
   try {
     await WhatsappLog.create({
       phone: to.replace(/\D/g, ""),
+      category:
+        typeof category === "string" && category.trim()
+          ? category.trim()
+          : "Uncategorized",
       message: `WhatsApp template: ${templateName.trim()}`,
       messageId: responseMessageId,
       templateName: templateName.trim(),

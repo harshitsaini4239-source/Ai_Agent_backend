@@ -235,6 +235,9 @@ export const sendBulkOutreachController = async (req, res) => {
               templateName || "Strategic Partnership - ECURVE AI",
               finalEmailHtml,
               bannerFile,
+              null,
+              null,
+              lead.category || "Uncategorized",
             );
             leadResult.channels.email = emailRes;
           } catch (err) {
@@ -270,6 +273,7 @@ export const sendBulkOutreachController = async (req, res) => {
           await WhatsAppLog.create({
             phone: lead.phone,
             name: companyName,
+            category: lead.category || "Uncategorized",
             message: `WhatsApp template: ${whatsappTemplateName}`,
             messageId: waRes?.data?.messages?.[0]?.id,
             templateName: whatsappTemplateName,
