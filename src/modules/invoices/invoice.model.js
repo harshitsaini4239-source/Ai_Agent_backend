@@ -6,6 +6,7 @@ const invoiceItemSchema = new mongoose.Schema(
     quantity: { type: Number, required: true, min: 0.001 },
     unitPrice: { type: Number, required: true, min: 0 },
     taxRate: { type: Number, required: true, min: 0, max: 100 },
+    hsnSac: { type: String, default: "" },
     amount: { type: Number, required: true },
     taxAmount: { type: Number, required: true },
   },

@@ -3,6 +3,7 @@ import { ENV } from "../../config/env.js";
 import { Invoice } from "./invoice.model.js";
 import { InvoiceProfile } from "./invoiceProfile.model.js";
 import {
+  getInvoiceDisplayName,
   generateInvoicePdf,
   parseInvoiceWorkbook,
 } from "./invoice.service.js";
@@ -17,7 +18,10 @@ const invoiceResponse = (invoice) => ({
   id: invoice._id,
   invoiceNumber: invoice.invoiceNumber,
   clientName: invoice.clientName,
-  company: invoice.company,
+  company: {
+    ...invoice.company,
+    name: getInvoiceDisplayName(invoice.company?.name),
+  },
   clientEmail: invoice.clientEmail,
   clientPhone: invoice.clientPhone,
   billingMonth: invoice.billingMonth,
@@ -617,16 +621,17 @@ export const emailInvoice = async (req, res) => {
       connectionTimeout: 10000,
       greetingTimeout: 10000,
     });
-    const companyName = escapeHtml(invoice.company.name);
+    const companyName = getInvoiceDisplayName(invoice.company.name);
+    const escapedCompanyName = escapeHtml(companyName);
     const invoiceNo = escapeHtml(invoice.invoiceNumber);
     const clientName = escapeHtml(invoice.clientName);
     try {
       await transporter.sendMail({
-        from: `"${invoice.company.name}" <${ENV.SMTP.FROM_EMAIL || ENV.SMTP.USER}>`,
+        from: `"${companyName}" <${ENV.SMTP.FROM_EMAIL || ENV.SMTP.USER}>`,
         to: invoice.clientEmail,
-        subject: `Invoice ${invoice.invoiceNumber} from ${invoice.company.name}`,
-        text: `Hello ${invoice.clientName},\n\nPlease find invoice ${invoice.invoiceNumber} from ${invoice.company.name} attached.\nTotal: INR ${invoice.total.toFixed(2)}.`,
-        html: `<p>Hello ${clientName},</p><p>Please find invoice <strong>${invoiceNo}</strong> from ${companyName} attached.</p><p>Total: INR ${invoice.total.toFixed(2)}.</p>`,
+        subject: `Invoice ${invoice.invoiceNumber} from ${companyName}`,
+        text: `Hello ${invoice.clientName},\n\nPlease find invoice ${invoice.invoiceNumber} from ${companyName} attached.\nTotal: INR ${invoice.total.toFixed(2)}.`,
+        html: `<p>Hello ${clientName},</p><p>Please find invoice <strong>${invoiceNo}</strong> from ${escapedCompanyName} attached.</p><p>Total: INR ${invoice.total.toFixed(2)}.</p>`,
         attachments: [
           {
             filename: invoiceFilename(invoice.invoiceNumber),
