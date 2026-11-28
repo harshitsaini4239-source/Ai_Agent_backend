@@ -4,6 +4,9 @@ import PDFDocument from "pdfkit";
 
 const roundMoney = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
 
+const DEFAULT_COMPANY_ADDRESS =
+  "H.No. 85, Dhoom Singh Enclave\nHaridwar 249407\nUttarakhand UK\nIndia";
+
 export const getInvoiceDisplayName = (name) => {
   const displayName = String(name ?? "").trim();
   const normalizedName = displayName.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -15,6 +18,11 @@ export const getInvoiceDisplayName = (name) => {
     return "Ecurve Digital";
   }
   return displayName;
+};
+
+const getInvoiceCompanyAddress = (address) => {
+  const value = String(address ?? "").trim();
+  return value || DEFAULT_COMPANY_ADDRESS;
 };
 
 const normalizeHeader = (value) =>
@@ -138,7 +146,7 @@ const getMonthlyBalanceColumns = (headers) =>
 const parseMonthlyBalanceRows = (worksheet, columns, monthColumns, company) => {
   const companySnapshot = {
     name: getInvoiceDisplayName(company.companyName),
-    address: company.address || "",
+    address: getInvoiceCompanyAddress(company.address),
     email: company.email || "",
     phone: company.phone || "",
     gstin: company.gstin || "",
@@ -371,7 +379,7 @@ export const parseInvoiceWorkbook = async (buffer, company) => {
         items: [],
         company: {
           name: getInvoiceDisplayName(company.companyName),
-          address: company.address || "",
+          address: getInvoiceCompanyAddress(company.address),
           email: company.email || "",
           phone: company.phone || "",
           gstin: company.gstin || "",
@@ -523,6 +531,7 @@ export const generateInvoicePdf = (invoice, logo = null) =>
     const pageLimitY = 740;
     const company = invoice.company;
     const companyDisplayName = getInvoiceDisplayName(company.name);
+    const companyAddress = getInvoiceCompanyAddress(company.address);
     const colors = {
       ink: "#1f2937",
       muted: "#64748b",
@@ -571,7 +580,7 @@ export const generateInvoicePdf = (invoice, logo = null) =>
       let companyY = 38 + nameHeight + 4;
       doc.font("Helvetica").fontSize(9).fillColor(colors.muted);
       for (const detail of [
-        company.address,
+        companyAddress,
         company.email,
         company.phone ? `PH-${company.phone}` : "",
         company.gstin ? `GSTIN: ${company.gstin}` : "",
