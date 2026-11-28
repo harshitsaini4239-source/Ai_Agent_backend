@@ -5,6 +5,7 @@ import { connectDB } from "./src/config/db.js";
 import { errorHandler } from "./src/middlewares/errorHandler.js";
 import leadsRouter from "./src/modules/leads/leads.routes.js";
 import authRouter from "./src/modules/auth/auth.routes.js";
+import invoicesRouter from "./src/modules/invoices/invoice.routes.js";
 import {
   getWhatsappRepliesHistory,
   getWhatsappReplyMedia,
@@ -19,6 +20,7 @@ app.use(express.json());
 
 app.use("/api/auth", authRouter);
 app.use("/api/leads", leadsRouter);
+app.use("/api/invoices", invoicesRouter);
 
 app.get("/webhook", verifyWhatsappWebhook);
 

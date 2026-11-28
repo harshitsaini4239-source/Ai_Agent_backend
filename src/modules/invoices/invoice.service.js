@@ -1,0 +1,331 @@
+import ExcelJS from "exceljs";
+import PDFDocument from "pdfkit";
+
+const roundMoney = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
+
+const normalizeHeader = (value) =>
+  String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+
+const HEADER_ALIASES = {
+  clientName: ["clientname", "customername", "client", "customer"],
+  clientEmail: ["email", "clientemail", "customeremail"],
+  clientPhone: ["phone", "mobile", "clientphone", "customerphone"],
+  invoiceNumber: ["invoicenumber", "invoiceno", "invoice"],
+  issueDate: ["date", "invoicedate", "issuedate"],
+  dueDate: ["duedate", "paymentduedate"],
+  description: ["item", "description", "itemdescription", "product"],
+  quantity: ["quantity", "qty"],
+  unitPrice: ["unitprice", "price", "rate"],
+  taxRate: ["tax", "taxpercent", "taxrate", "taxpercentage"],
+};
+
+const excelDate = (value) => {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value;
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const date = new Date(Date.UTC(1899, 11, 30) + value * 86400000);
+    if (!Number.isNaN(date.getTime())) return date;
+  }
+  if (typeof value === "string" && value.trim()) {
+    const date = new Date(value);
+    if (!Number.isNaN(date.getTime())) return date;
+  }
+  return null;
+};
+
+const cellText = (value) => {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "object" && !(value instanceof Date)) {
+    if ("text" in value) return String(value.text).trim();
+    if ("result" in value) return String(value.result ?? "").trim();
+    return "";
+  }
+  return String(value).trim();
+};
+
+const numericCell = (value, label, rowNumber, { minimum = 0 } = {}) => {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < minimum) {
+    throw new Error(
+      `Row ${rowNumber}: ${label} must be a number greater than or equal to ${minimum}.`,
+    );
+  }
+  return parsed;
+};
+
+export const parseInvoiceWorkbook = async (buffer, company) => {
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer);
+  const worksheet = workbook.worksheets[0];
+  if (!worksheet) throw new Error("The Excel workbook has no worksheets.");
+  if (worksheet.rowCount > 5001) {
+    throw new Error("The Excel sheet cannot contain more than 5,000 invoice item rows.");
+  }
+
+  const headerRow = worksheet.getRow(1);
+  const headers = new Map();
+  headerRow.eachCell((cell, columnNumber) => {
+    const header = normalizeHeader(cell.value);
+    if (header) headers.set(columnNumber, header);
+  });
+
+  const columns = {};
+  for (const [field, aliases] of Object.entries(HEADER_ALIASES)) {
+    const match = [...headers.entries()].find(([, header]) =>
+      aliases.includes(header),
+    );
+    if (match) columns[field] = match[0];
+  }
+
+  const required = [
+    "clientName",
+    "invoiceNumber",
+    "issueDate",
+    "description",
+    "quantity",
+    "unitPrice",
+  ];
+  const missing = required.filter((field) => !columns[field]);
+  if (missing.length) {
+    throw new Error(
+      `Missing required Excel columns: ${missing.join(", ")}.`,
+    );
+  }
+
+  const invoices = new Map();
+  worksheet.eachRow((row, rowNumber) => {
+    if (rowNumber === 1) return;
+    const get = (field) =>
+      columns[field] ? row.getCell(columns[field]).value : "";
+    const hasData = row.values
+      .slice(1)
+      .some((value) => cellText(value) !== "");
+    if (!hasData) return;
+
+    const invoiceNumber = cellText(get("invoiceNumber"));
+    const clientName = cellText(get("clientName"));
+    const description = cellText(get("description"));
+    const issueDate = excelDate(get("issueDate"));
+    if (!invoiceNumber || !clientName || !description || !issueDate) {
+      throw new Error(
+        `Row ${rowNumber}: invoice number, client name, item, and valid invoice date are required.`,
+      );
+    }
+
+    const quantity = numericCell(get("quantity"), "Quantity", rowNumber, {
+      minimum: Number.EPSILON,
+    });
+    const unitPrice = numericCell(get("unitPrice"), "Unit Price", rowNumber);
+    const rawTaxRate = get("taxRate");
+    const taxRate =
+      rawTaxRate === "" || rawTaxRate === null || rawTaxRate === undefined
+        ? 0
+        : numericCell(rawTaxRate, "Tax %", rowNumber);
+    if (taxRate > 100) {
+      throw new Error(`Row ${rowNumber}: Tax % cannot be greater than 100.`);
+    }
+
+    const clientEmail = cellText(get("clientEmail")).toLowerCase();
+    const clientPhone = cellText(get("clientPhone"));
+    const dueDateValue = get("dueDate");
+    const dueDate = cellText(dueDateValue) ? excelDate(dueDateValue) : null;
+    if (cellText(dueDateValue) && !dueDate) {
+      throw new Error(`Row ${rowNumber}: Due Date is invalid.`);
+    }
+    const key = invoiceNumber.toLowerCase();
+    const item = {
+      description,
+      quantity,
+      unitPrice: roundMoney(unitPrice),
+      taxRate,
+      amount: roundMoney(quantity * unitPrice),
+      taxAmount: roundMoney(quantity * unitPrice * (taxRate / 100)),
+    };
+
+    let invoice = invoices.get(key);
+    if (!invoice) {
+      invoice = {
+        invoiceNumber,
+        clientName,
+        clientEmail,
+        clientPhone,
+        issueDate,
+        dueDate,
+        items: [],
+        company: {
+          name: company.companyName,
+          address: company.address || "",
+          email: company.email || "",
+          phone: company.phone || "",
+          gstin: company.gstin || "",
+        },
+      };
+      invoices.set(key, invoice);
+    } else if (
+      invoice.clientName.toLowerCase() !== clientName.toLowerCase() ||
+      invoice.clientEmail !== clientEmail ||
+      invoice.clientPhone !== clientPhone ||
+      invoice.issueDate.getTime() !== issueDate.getTime()
+    ) {
+      throw new Error(
+        `Row ${rowNumber}: invoice ${invoiceNumber} has inconsistent client details or invoice date.`,
+      );
+    }
+    invoice.items.push(item);
+  });
+
+  if (invoices.size === 0) throw new Error("The Excel sheet contains no invoice rows.");
+
+  return [...invoices.values()].map((invoice) => {
+    const subtotal = roundMoney(
+      invoice.items.reduce((sum, item) => sum + item.amount, 0),
+    );
+    const taxTotal = roundMoney(
+      invoice.items.reduce((sum, item) => sum + item.taxAmount, 0),
+    );
+    return { ...invoice, subtotal, taxTotal, total: roundMoney(subtotal + taxTotal) };
+  });
+};
+
+const formatDate = (date) =>
+  date ? new Date(date).toISOString().slice(0, 10) : "-";
+
+export const generateInvoicePdf = (invoice, logo = null) =>
+  new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: "A4", margin: 48 });
+    const chunks = [];
+    doc.on("data", (chunk) => chunks.push(chunk));
+    doc.on("error", reject);
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+
+    const left = 48;
+    const right = 547;
+    const company = invoice.company;
+    if (logo?.data && ["image/png", "image/jpeg"].includes(logo.contentType)) {
+      try {
+        doc.image(logo.data, left, 42, { fit: [95, 55] });
+      } catch {
+        doc.destroy();
+        reject(new Error("The saved company logo could not be rendered."));
+        return;
+      }
+    }
+
+    doc.font("Helvetica-Bold").fontSize(21).text(company.name, left, 110);
+    doc.font("Helvetica").fontSize(9).fillColor("#475569");
+    if (company.address) doc.text(company.address, left, 139, { width: 250 });
+    if (company.email) doc.text(company.email, left, doc.y + 3);
+    if (company.phone) doc.text(company.phone, left, doc.y + 3);
+    if (company.gstin) doc.text(`GSTIN: ${company.gstin}`, left, doc.y + 3);
+
+    doc.fillColor("#0f172a").font("Helvetica-Bold").fontSize(25);
+    doc.text("INVOICE", 375, 47, { width: 170, align: "right" });
+    doc.font("Helvetica").fontSize(10).fillColor("#334155");
+    doc.text(`Invoice #: ${invoice.invoiceNumber}`, 340, 82, {
+      width: 205,
+      align: "right",
+    });
+    doc.text(`Date: ${formatDate(invoice.issueDate)}`, 340, 99, {
+      width: 205,
+      align: "right",
+    });
+    doc.text(`Due: ${formatDate(invoice.dueDate)}`, 340, 116, {
+      width: 205,
+      align: "right",
+    });
+
+    const startY = Math.max(doc.y + 34, 190);
+    doc.roundedRect(left, startY, right - left, 68, 6).fill("#f1f5f9");
+    doc.fillColor("#64748b").font("Helvetica-Bold").fontSize(9);
+    doc.text("BILL TO", left + 14, startY + 12);
+    doc.fillColor("#0f172a").font("Helvetica-Bold").fontSize(12);
+    doc.text(invoice.clientName, left + 14, startY + 29);
+    doc.font("Helvetica").fontSize(9).fillColor("#475569");
+    const billToDetails = [
+      invoice.clientEmail,
+      invoice.clientPhone,
+    ].filter(Boolean);
+    if (billToDetails.length) {
+      doc.text(billToDetails.join(" | "), left + 14, startY + 48, {
+        width: right - left - 28,
+      });
+    }
+
+    const tableTop = startY + 91;
+    const columns = {
+      description: left + 8,
+      quantity: 340,
+      unitPrice: 388,
+      tax: 452,
+      amount: 500,
+    };
+    const drawTableHeader = (y) => {
+      doc.rect(left, y, right - left, 25).fill("#0f172a");
+      doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(8);
+      doc.text("ITEM", columns.description, y + 8, { width: 265 });
+      doc.text("QTY", columns.quantity, y + 8, { width: 40, align: "right" });
+      doc.text("PRICE", columns.unitPrice, y + 8, { width: 55, align: "right" });
+      doc.text("TAX", columns.tax, y + 8, { width: 40, align: "right" });
+      doc.text("AMOUNT", columns.amount, y + 8, { width: 42, align: "right" });
+    };
+    drawTableHeader(tableTop);
+
+    let y = tableTop + 25;
+    invoice.items.forEach((item, index) => {
+      const descriptionHeight = doc
+        .font("Helvetica")
+        .fontSize(9)
+        .heightOfString(item.description, { width: 250 });
+      const rowHeight = Math.max(28, descriptionHeight + 14);
+      if (y + rowHeight > 700) {
+        doc.addPage();
+        drawTableHeader(48);
+        y = 73;
+      }
+      if (index % 2 === 0) {
+        doc.rect(left, y, right - left, rowHeight).fill("#f8fafc");
+      }
+      doc.fillColor("#1e293b").font("Helvetica").fontSize(9);
+      doc.text(item.description, columns.description, y + 8, { width: 250 });
+      doc.text(String(item.quantity), columns.quantity, y + 8, {
+        width: 40,
+        align: "right",
+      });
+      doc.text(item.unitPrice.toFixed(2), columns.unitPrice, y + 8, {
+        width: 55,
+        align: "right",
+      });
+      doc.text(`${item.taxRate}%`, columns.tax, y + 8, {
+        width: 40,
+        align: "right",
+      });
+      doc.text(item.amount.toFixed(2), columns.amount, y + 8, {
+        width: 42,
+        align: "right",
+      });
+      y += rowHeight;
+    });
+
+    y += 18;
+    if (y > 690) {
+      doc.addPage();
+      y = 55;
+    }
+    doc.font("Helvetica").fontSize(10).fillColor("#334155");
+    doc.text(`Subtotal: INR ${invoice.subtotal.toFixed(2)}`, 345, y, {
+      width: 200,
+      align: "right",
+    });
+    doc.text(`Tax: INR ${invoice.taxTotal.toFixed(2)}`, 345, y + 19, {
+      width: 200,
+      align: "right",
+    });
+    doc.font("Helvetica-Bold").fontSize(13).fillColor("#0f172a");
+    doc.text(`Total: INR ${invoice.total.toFixed(2)}`, 345, y + 42, {
+      width: 200,
+      align: "right",
+    });
+    doc.end();
+  });

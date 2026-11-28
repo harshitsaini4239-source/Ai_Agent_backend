@@ -82,6 +82,37 @@ export const getWhatsAppMedia = async (mediaId) => {
   };
 };
 
+export const uploadWhatsAppDocument = async (pdfBuffer, filename) => {
+  const { TOKEN, PHONE_ID } = ENV.WHATSAPP;
+  if (!TOKEN || !PHONE_ID) {
+    throw new Error(
+      "WhatsApp document upload requires WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID",
+    );
+  }
+
+  const form = new FormData();
+  form.append("messaging_product", "whatsapp");
+  form.append(
+    "file",
+    new Blob([pdfBuffer], { type: "application/pdf" }),
+    filename,
+  );
+  const response = await axios.post(
+    `https://graph.facebook.com/v20.0/${PHONE_ID}/media`,
+    form,
+    {
+      headers: { Authorization: `Bearer ${TOKEN}` },
+      timeout: 15000,
+      maxBodyLength: 10 * 1024 * 1024,
+    },
+  );
+
+  if (typeof response.data?.id !== "string") {
+    throw new Error("WhatsApp did not return an uploaded document ID");
+  }
+  return response.data.id;
+};
+
 export const sendWhatsAppMessage = async (
   toPhone,
   templateName = "ecurve_intro",
