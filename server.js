@@ -7,6 +7,7 @@ import leadsRouter from "./src/modules/leads/leads.routes.js";
 import authRouter from "./src/modules/auth/auth.routes.js";
 import {
   getWhatsappRepliesHistory,
+  getWhatsappReplyMedia,
   processWhatsAppWebhook,
   verifyWhatsappWebhook,
 } from "./src/modules/outreach/outreach.controller.js";
@@ -60,6 +61,10 @@ app.post("/webhook", async (req, res) => {
 
 app.get("/api/whatsapp/replies", async (req, res) => {
   return getWhatsappRepliesHistory(req, res);
+});
+
+app.get("/api/whatsapp/media/:messageId", async (req, res) => {
+  return getWhatsappReplyMedia(req, res);
 });
 
 app.get("/health", (req, res) => {

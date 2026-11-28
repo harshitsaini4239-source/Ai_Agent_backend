@@ -18,6 +18,30 @@ const whatsappLogSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    messageType: {
+      type: String,
+      default: null,
+    },
+    messageTimestamp: {
+      type: Date,
+      default: null,
+    },
+    context: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
+    location: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
+    reaction: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
+    contacts: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
     messageId: {
       type: String,
     },

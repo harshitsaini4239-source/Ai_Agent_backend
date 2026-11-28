@@ -21,8 +21,45 @@ const getWhatsAppMessageBody = (message) => {
         message.interactive?.list_reply?.title;
       return typeof reply === "string" ? reply : null;
     }
+    case "image":
+    case "video":
+    case "audio":
+    case "document":
+    case "sticker": {
+      const payload = message[message.type];
+      const caption = typeof payload?.caption === "string" ? payload.caption : null;
+      const filename = typeof payload?.filename === "string" ? payload.filename : null;
+      return caption || filename || `[${message.type}]`;
+    }
+    case "location": {
+      const location = message.location;
+      if (!location) return "[Location]";
+      const label =
+        typeof location.name === "string" && location.name.trim()
+          ? location.name.trim()
+          : typeof location.address === "string" && location.address.trim()
+            ? location.address.trim()
+            : null;
+      if (label) return `📍 ${label}`;
+      return `[Location: ${location.latitude}, ${location.longitude}]`;
+    }
+    case "contacts": {
+      const names = (message.contacts || [])
+        .map((contact) =>
+          contact.name?.formatted_name ||
+          contact.name?.first_name ||
+          contact.name?.name ||
+          null,
+        )
+        .filter(Boolean);
+      return names.length ? `[Contact: ${names.join(", ")}]` : "[Contact]";
+    }
+    case "reaction":
+      return message.reaction?.emoji
+        ? `Reaction: ${message.reaction.emoji}`
+        : "[Reaction removed]";
     default:
-      return "[Media / Non-text Message]";
+      return `[${message.type || "Unknown"} message]`;
   }
 };
 
@@ -45,6 +82,27 @@ const getWhatsAppMediaDetails = (message) => {
     caption: media.caption || null,
   };
 };
+
+const getWhatsAppLocationDetails = (message) =>
+  message.type === "location" && message.location
+    ? {
+        latitude: message.location.latitude,
+        longitude: message.location.longitude,
+        name: message.location.name || null,
+        address: message.location.address || null,
+      }
+    : null;
+
+const getWhatsAppReactionDetails = (message) =>
+  message.type === "reaction" && message.reaction
+    ? {
+        messageId: message.reaction.message_id || null,
+        emoji: message.reaction.emoji || null,
+      }
+    : null;
+
+const getWhatsAppContactDetails = (message) =>
+  message.type === "contacts" ? message.contacts || null : null;
 
 export const processWhatsAppStatuses = async (body) => {
   if (body.object !== "whatsapp_business_account") return;
@@ -111,6 +169,20 @@ export const processWhatsAppIncomingMessages = async (body) => {
 
     const messageBody = getWhatsAppMessageBody(message);
     const media = getWhatsAppMediaDetails(message);
+    const location = getWhatsAppLocationDetails(message);
+    const reaction = getWhatsAppReactionDetails(message);
+    const contacts = getWhatsAppContactDetails(message);
+    const context =
+      message.context && typeof message.context === "object"
+        ? {
+            id: message.context.id || null,
+            from: message.context.from || null,
+            forwarded: message.context.forwarded || false,
+            frequentlyForwarded:
+              message.context.frequently_forwarded || false,
+            repliedMessageId: message.context.id || null,
+          }
+        : null;
     if (messageBody === null) {
       console.warn(
         `⚠️ WhatsApp ${message.type || "unknown"} message has no text body`,
@@ -125,6 +197,14 @@ export const processWhatsAppIncomingMessages = async (body) => {
           phone: message.from,
           name: senderName || "Customer",
           message: messageBody,
+          messageType: message.type || "unknown",
+          messageTimestamp: message.timestamp
+            ? new Date(Number(message.timestamp) * 1000)
+            : new Date(),
+          context,
+          location,
+          reaction,
+          contacts,
           status: "Success",
           direction: "inbound",
           media,
@@ -195,7 +275,7 @@ export const getWhatsappRepliesHistory = async (req, res) => {
   try {
     const logs = await WhatsappLog.find({ direction: "inbound" })
       .select(
-        "_id messageId name phone message direction status media createdAt",
+        "_id messageId name phone message messageType messageTimestamp context location reaction contacts direction status media createdAt",
       )
       .sort({ createdAt: -1, _id: -1 })
       .lean();
@@ -209,6 +289,12 @@ export const getWhatsappRepliesHistory = async (req, res) => {
         name: log.name,
         phone: log.phone,
         message: log.message,
+        messageType: log.messageType || "unknown",
+        messageTimestamp: log.messageTimestamp,
+        context: log.context,
+        location: log.location,
+        reaction: log.reaction,
+        contacts: log.contacts,
         direction: log.direction,
         status: log.status,
         media: log.media?.id
@@ -217,7 +303,7 @@ export const getWhatsappRepliesHistory = async (req, res) => {
               mimeType: log.media.mimeType,
               filename: log.media.filename,
               caption: log.media.caption,
-              url: `/api/leads/whatsapp/media/${encodeURIComponent(log.messageId)}`,
+              url: `/api/whatsapp/media/${encodeURIComponent(log.messageId)}`,
             }
           : null,
         createdAt: log.createdAt,
