@@ -25,6 +25,12 @@ const normalizeHeader = (value) =>
 
 const HEADER_ALIASES = {
   clientName: ["clientname", "customername", "client", "customer", "name"],
+  clientAddress: [
+    "clientaddress",
+    "customeraddress",
+    "billingaddress",
+    "address",
+  ],
   clientEmail: ["email", "emailaddress", "clientemail", "customeremail"],
   clientPhone: [
     "phone",
@@ -36,6 +42,7 @@ const HEADER_ALIASES = {
   invoiceNumber: ["invoicenumber", "invoiceno", "invoice"],
   issueDate: ["date", "invoicedate", "issuedate"],
   dueDate: ["duedate", "paymentduedate"],
+  placeOfSupply: ["placeofsupply", "supplystate"],
   description: ["item", "description", "itemdescription", "product"],
   quantity: ["quantity", "qty"],
   unitPrice: ["unitprice", "price", "rate"],
@@ -166,8 +173,14 @@ const parseMonthlyBalanceRows = (worksheet, columns, monthColumns, company) => {
 
     const clientName =
       cellText(row.getCell(columns.clientName).value) || clientPhone;
+    const clientAddress = columns.clientAddress
+      ? cellText(row.getCell(columns.clientAddress).value)
+      : "";
     const clientEmail = columns.clientEmail
       ? cellText(row.getCell(columns.clientEmail).value).toLowerCase()
+      : "";
+    const placeOfSupply = columns.placeOfSupply
+      ? cellText(row.getCell(columns.placeOfSupply).value)
       : "";
 
     const latestBalance = [...monthColumns]
@@ -219,8 +232,10 @@ const parseMonthlyBalanceRows = (worksheet, columns, monthColumns, company) => {
     invoices.push({
       invoiceNumber,
       clientName,
+      clientAddress,
       clientEmail,
       clientPhone,
+      placeOfSupply,
       billingMonth: new Date(Date.UTC(latestBalance.year, latestBalance.month, 1)),
       issueDate,
       dueDate: null,
@@ -325,6 +340,8 @@ export const parseInvoiceWorkbook = async (buffer, company) => {
 
     const clientEmail = cellText(get("clientEmail")).toLowerCase();
     const clientPhone = cellText(get("clientPhone"));
+    const clientAddress = cellText(get("clientAddress"));
+    const placeOfSupply = cellText(get("placeOfSupply"));
     const dueDateValue = get("dueDate");
     const dueDate = cellText(dueDateValue) ? excelDate(dueDateValue) : null;
     if (cellText(dueDateValue) && !dueDate) {
@@ -346,8 +363,10 @@ export const parseInvoiceWorkbook = async (buffer, company) => {
       invoice = {
         invoiceNumber,
         clientName,
+        clientAddress,
         clientEmail,
         clientPhone,
+        placeOfSupply,
         issueDate,
         dueDate,
         items: [],
@@ -362,8 +381,10 @@ export const parseInvoiceWorkbook = async (buffer, company) => {
       invoices.set(key, invoice);
     } else if (
       invoice.clientName.toLowerCase() !== clientName.toLowerCase() ||
+      invoice.clientAddress !== clientAddress ||
       invoice.clientEmail !== clientEmail ||
       invoice.clientPhone !== clientPhone ||
+      invoice.placeOfSupply !== placeOfSupply ||
       invoice.issueDate.getTime() !== issueDate.getTime()
     ) {
       throw new Error(
@@ -534,6 +555,8 @@ export const generateInvoicePdf = (invoice, logo = null) =>
       let companyY = 58;
       for (const detail of [
         company.address,
+        company.email,
+        company.phone ? `PH-${company.phone}` : "",
         company.gstin ? `GSTIN: ${company.gstin}` : "",
       ].filter(Boolean)) {
         doc.text(detail, companyX, companyY, {
@@ -542,32 +565,42 @@ export const generateInvoicePdf = (invoice, logo = null) =>
         });
         companyY = doc.y + 3;
       }
-      return true;
+      return companyY;
     };
 
-    if (!writeCompanyHeader(true)) return;
+    const sellerBottom = writeCompanyHeader(true);
+    if (sellerBottom === false) return;
 
     doc.font("Helvetica-Bold").fontSize(9).fillColor(colors.accent);
-    doc.text("BILL TO", 337, 211);
+    const billToY = Math.max(142, sellerBottom + 30);
+    doc.text("BILL TO", 337, billToY);
     doc.font("Helvetica-Bold").fontSize(11).fillColor(colors.ink);
-    doc.text(invoice.clientName, 337, 228, { width: right - 337 });
+    doc.text(invoice.clientName, 337, billToY + 17, { width: right - 337 });
     doc.font("Helvetica").fontSize(9).fillColor(colors.muted);
-    const clientDetails = [invoice.clientEmail, invoice.clientPhone].filter(
-      Boolean,
-    );
+    const clientDetails = [
+      invoice.clientAddress,
+      invoice.clientEmail,
+      invoice.clientPhone,
+      invoice.placeOfSupply
+        ? `Place of Supply: ${invoice.placeOfSupply}`
+        : "",
+    ].filter(Boolean);
+    let clientBottom = billToY + 35;
     if (clientDetails.length) {
-      doc.text(clientDetails.join("\n"), 337, 246, {
+      doc.text(clientDetails.join("\n"), 337, billToY + 35, {
         width: right - 337,
         lineGap: 2,
       });
+      clientBottom = doc.y;
     }
 
+    const invoiceTitleY = Math.max(310, clientBottom + 75);
     doc.font("Helvetica-Bold").fontSize(22).fillColor(colors.accent);
-    doc.text(`Invoice ${invoice.invoiceNumber}`, left, 365, {
+    doc.text(`Invoice ${invoice.invoiceNumber}`, left, invoiceTitleY, {
       width: width,
     });
 
-    const detailsY = 417;
+    const detailsY = invoiceTitleY + 52;
     const details = [
       { label: "Date", value: formatDate(invoice.issueDate), x: left },
       {
@@ -618,8 +651,9 @@ export const generateInvoicePdf = (invoice, logo = null) =>
         .stroke(colors.line);
     };
 
-    drawTableHeader(475);
-    let y = 506;
+    const tableTop = detailsY + 58;
+    drawTableHeader(tableTop);
+    let y = tableTop + 31;
     let rowIndex = 0;
     for (const item of invoice.items) {
       const description = String(item.description || "");
