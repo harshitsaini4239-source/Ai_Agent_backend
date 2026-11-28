@@ -559,11 +559,15 @@ export const generateInvoicePdf = (invoice, logo = null) =>
         company.phone ? `PH-${company.phone}` : "",
         company.gstin ? `GSTIN: ${company.gstin}` : "",
       ].filter(Boolean)) {
+        const detailHeight = doc.heightOfString(detail, {
+          width: companyWidth,
+          lineGap: 2,
+        });
         doc.text(detail, companyX, companyY, {
           width: companyWidth,
           lineGap: 2,
         });
-        companyY = doc.y + 3;
+        companyY += detailHeight + 3;
       }
       return companyY;
     };
@@ -587,11 +591,18 @@ export const generateInvoicePdf = (invoice, logo = null) =>
     ].filter(Boolean);
     let clientBottom = billToY + 35;
     if (clientDetails.length) {
-      doc.text(clientDetails.join("\n"), 337, billToY + 35, {
+      const clientDetailsText = clientDetails.join("\n");
+      const clientDetailsY = billToY + 35;
+      clientBottom =
+        clientDetailsY +
+        doc.heightOfString(clientDetailsText, {
+          width: right - 337,
+          lineGap: 2,
+        });
+      doc.text(clientDetailsText, 337, clientDetailsY, {
         width: right - 337,
         lineGap: 2,
       });
-      clientBottom = doc.y;
     }
 
     const invoiceTitleY = Math.max(310, clientBottom + 75);
@@ -621,7 +632,7 @@ export const generateInvoicePdf = (invoice, logo = null) =>
       hsnSac: 213,
       quantity: 294,
       unitPrice: 378,
-      amount: 488,
+      amount: 480,
     };
     const drawTableHeader = (y) => {
       doc
@@ -641,7 +652,7 @@ export const generateInvoicePdf = (invoice, logo = null) =>
         align: "right",
       });
       doc.text("AMOUNT", columns.amount, y + 9, {
-        width: 67,
+        width: 75,
         align: "right",
       });
       doc
@@ -652,23 +663,50 @@ export const generateInvoicePdf = (invoice, logo = null) =>
     };
 
     const tableTop = detailsY + 58;
-    drawTableHeader(tableTop);
-    let y = tableTop + 31;
-    let rowIndex = 0;
-    for (const item of invoice.items) {
+    const itemRows = invoice.items.map((item) => {
       const description = String(item.description || "");
       const descriptionHeight = doc
         .font("Helvetica")
         .fontSize(9)
         .heightOfString(description, { width: 160 });
-      const rowHeight = Math.max(31, descriptionHeight + 12);
+      return {
+        item,
+        description,
+        rowHeight: Math.max(31, descriptionHeight + 12),
+      };
+    });
+    const startContinuationPage = (withTable) => {
+      doc.addPage();
+      const continuationSellerBottom = writeCompanyHeader(false);
+      if (continuationSellerBottom === false) return null;
+      const continuationTitleY = Math.max(164, continuationSellerBottom + 18);
+      doc.font("Helvetica-Bold").fontSize(10).fillColor(colors.accent);
+      doc.text(`Invoice ${invoice.invoiceNumber} - Continued`, left, continuationTitleY);
+      if (!withTable) return Math.max(205, continuationTitleY + 40);
+      const continuationTableTop = continuationTitleY + 32;
+      drawTableHeader(continuationTableTop);
+      return continuationTableTop + 31;
+    };
+
+    let activeTableTop = tableTop;
+    if (
+      itemRows.length &&
+      activeTableTop + 31 + itemRows[0].rowHeight > 675
+    ) {
+      const continuationRowY = startContinuationPage(true);
+      if (continuationRowY === null) return;
+      activeTableTop = continuationRowY - 31;
+    } else {
+      drawTableHeader(activeTableTop);
+    }
+
+    let y = activeTableTop + 31;
+    let rowIndex = 0;
+    for (const { item, description, rowHeight } of itemRows) {
       if (y + rowHeight > 675) {
-        doc.addPage();
-        if (!writeCompanyHeader(false)) return;
-        doc.font("Helvetica-Bold").fontSize(10).fillColor(colors.accent);
-        doc.text(`Invoice ${invoice.invoiceNumber} - Continued`, left, 164);
-        drawTableHeader(196);
-        y = 227;
+        const continuationRowY = startContinuationPage(true);
+        if (continuationRowY === null) return;
+        y = continuationRowY;
       }
       if (rowIndex % 2 === 0) {
         doc.rect(left, y, width, rowHeight).fill(colors.pale);
@@ -685,7 +723,7 @@ export const generateInvoicePdf = (invoice, logo = null) =>
         align: "right",
       });
       doc.text(`INR ${formatAmount(item.amount)}`, columns.amount, y + 7, {
-        width: 67,
+        width: 75,
         align: "right",
       });
       y += rowHeight;
@@ -698,12 +736,17 @@ export const generateInvoicePdf = (invoice, logo = null) =>
     }
 
     y += 18;
-    if (y + 105 > 770) {
-      doc.addPage();
-      if (!writeCompanyHeader(false)) return;
-      doc.font("Helvetica-Bold").fontSize(10).fillColor(colors.accent);
-      doc.text(`Invoice ${invoice.invoiceNumber} - Continued`, left, 164);
-      y = 205;
+    const amountWords = numberToWords(invoice.total);
+    const amountWordsHeight = doc
+      .font("Helvetica")
+      .fontSize(9)
+      .heightOfString(amountWords, { width });
+    const totalsBlockHeight =
+      (invoice.taxTotal > 0 ? 39 : 8) + 38 + 52 + amountWordsHeight;
+    if (y + totalsBlockHeight > 755) {
+      const continuationRowY = startContinuationPage(false);
+      if (continuationRowY === null) return;
+      y = continuationRowY;
     }
     if (invoice.taxTotal > 0) {
       doc.font("Helvetica").fontSize(9).fillColor(colors.muted);
@@ -730,27 +773,30 @@ export const generateInvoicePdf = (invoice, logo = null) =>
     doc.font("Helvetica-Bold").fontSize(8).fillColor(colors.ink);
     doc.text("TOTAL AMOUNT IN WORDS", left, wordsY + 38, { width: 220 });
     doc.font("Helvetica").fontSize(9).fillColor(colors.muted);
-    doc.text(numberToWords(invoice.total), left, wordsY + 52, {
+    doc.text(amountWords, left, wordsY + 52, {
       width: width,
       lineGap: 2,
     });
 
     doc.addPage();
-    if (!writeCompanyHeader(true)) return;
+    const summarySellerBottom = writeCompanyHeader(true);
+    if (summarySellerBottom === false) return;
+    const signatureY = Math.max(189, summarySellerBottom + 40);
     doc
-      .moveTo(398, 189)
-      .lineTo(right, 189)
+      .moveTo(398, signatureY)
+      .lineTo(right, signatureY)
       .lineWidth(0.8)
       .stroke(colors.line);
     doc.font("Helvetica").fontSize(8).fillColor(colors.muted);
-    doc.text("Authorized Signatory", 398, 195, {
+    doc.text("Authorized Signatory", 398, signatureY + 6, {
       width: right - 398,
       align: "right",
     });
 
     doc.font("Helvetica-Bold").fontSize(15).fillColor(colors.ink);
-    doc.text("HSN Summary", left, 270);
-    const summaryTop = 305;
+    const summaryTitleY = Math.max(270, signatureY + 81);
+    doc.text("HSN Summary", left, summaryTitleY);
+    const summaryTop = summaryTitleY + 35;
     doc
       .moveTo(left, summaryTop)
       .lineTo(right, summaryTop)
