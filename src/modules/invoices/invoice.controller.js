@@ -60,6 +60,39 @@ const escapeHtml = (value) =>
 const invoiceFilename = (invoiceNumber) =>
   `invoice-${invoiceNumber.replace(/[^a-zA-Z0-9._-]/g, "_")}.pdf`;
 
+const ensureInvoiceProfile = async (req) => {
+  const requestedName =
+    typeof req.body?.companyName === "string"
+      ? req.body.companyName.trim()
+      : "";
+  const companyName =
+    requestedName.slice(0, 160) ||
+    req.user.name?.trim() ||
+    ENV.SMTP.FROM_NAME ||
+    "Company";
+  try {
+    return await InvoiceProfile.findOneAndUpdate(
+      { userId: req.user._id },
+      {
+        $setOnInsert: {
+          userId: req.user._id,
+          companyName,
+          address: "",
+          email: "",
+          phone: "",
+          gstin: "",
+        },
+      },
+      { new: true, upsert: true, setDefaultsOnInsert: true },
+    );
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+    const profile = await InvoiceProfile.findOne({ userId: req.user._id });
+    if (!profile) throw error;
+    return profile;
+  }
+};
+
 const saveWhatsAppInvoiceLog = async (invoice, status, messageId = null, error = null) => {
   try {
     await WhatsappLog.create({
@@ -81,21 +114,17 @@ const saveWhatsAppInvoiceLog = async (invoice, status, messageId = null, error =
 
 export const getInvoiceProfile = async (req, res) => {
   try {
-    const profile = await InvoiceProfile.findOne({ userId: req.user._id })
-      .select("-logo.data")
-      .lean();
+    const profile = await ensureInvoiceProfile(req);
     return res.status(200).json({
       success: true,
-      data: profile
-        ? {
-            companyName: profile.companyName,
-            address: profile.address,
-            email: profile.email,
-            phone: profile.phone,
-            gstin: profile.gstin,
-            logoUploaded: Boolean(profile.logo?.contentType),
-          }
-        : null,
+      data: {
+        companyName: profile.companyName,
+        address: profile.address,
+        email: profile.email,
+        phone: profile.phone,
+        gstin: profile.gstin,
+        logoUploaded: Boolean(profile.logo?.contentType),
+      },
     });
   } catch (error) {
     console.error("Invoice profile lookup failed:", error.message);
@@ -171,7 +200,8 @@ export const uploadInvoiceLogo = async (req, res) => {
   }
 
   try {
-    const profile = await InvoiceProfile.findOneAndUpdate(
+    await ensureInvoiceProfile(req);
+    await InvoiceProfile.updateOne(
       { userId: req.user._id },
       {
         $set: {
@@ -179,15 +209,13 @@ export const uploadInvoiceLogo = async (req, res) => {
           "logo.contentType": req.file.mimetype,
         },
       },
-      { new: true, runValidators: true },
+      { runValidators: true },
     );
-    if (!profile) {
-      return res.status(409).json({
-        success: false,
-        message: "Save the company invoice profile before uploading a logo",
-      });
-    }
-    return res.status(200).json({ success: true, message: "Invoice logo uploaded" });
+    return res.status(200).json({
+      success: true,
+      message: "Invoice logo uploaded",
+      profileReady: true,
+    });
   } catch (error) {
     console.error("Invoice logo upload failed:", error.message);
     return res.status(500).json({ success: false, message: "Invoice logo upload failed" });
@@ -203,13 +231,7 @@ export const importInvoices = async (req, res) => {
   }
 
   try {
-    const profile = await InvoiceProfile.findOne({ userId: req.user._id }).lean();
-    if (!profile) {
-      return res.status(409).json({
-        success: false,
-        message: "Configure the company invoice profile before importing invoices",
-      });
-    }
+    const profile = await ensureInvoiceProfile(req);
 
     const parsedInvoices = await parseInvoiceWorkbook(req.file.buffer, profile);
     const invoiceNumbers = parsedInvoices.map((invoice) => invoice.invoiceNumber);
