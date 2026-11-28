@@ -1,8 +1,6 @@
 import { EmailLog } from "./emailLog.model.js";
 import { WhatsappLog } from "./whatsappLog.model.js";
 
-const ignoredWhatsAppDeliveryErrorCodes = [131049, 131026, 130472];
-
 const getDateParts = (date, timeZone) => {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
@@ -325,10 +323,7 @@ export const getOutreachStats = async (req, res) => {
     const whatsappMatch = {
       status: "Success",
       direction: "outbound",
-      deliveryStatus: { $ne: "failed" },
-      "deliveryErrors.code": {
-        $nin: ignoredWhatsAppDeliveryErrorCodes,
-      },
+      deliveryStatus: { $in: ["delivered", "read"] },
       createdAt: { $gte: queryStart, $lte: now },
     };
     const emailMatch = {
@@ -357,10 +352,7 @@ export const getOutreachStats = async (req, res) => {
         {
           status: "Success",
           direction: "outbound",
-          deliveryStatus: { $ne: "failed" },
-          "deliveryErrors.code": {
-            $nin: ignoredWhatsAppDeliveryErrorCodes,
-          },
+          deliveryStatus: { $in: ["delivered", "read"] },
           createdAt: { $gte: todayStart, $lt: tomorrowStart },
         },
         timeZone,
