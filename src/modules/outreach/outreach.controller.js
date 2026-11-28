@@ -6,6 +6,7 @@ import {
   sendWhatsAppMessage,
 } from "./outreach.service.js";
 import { ENV } from "../../config/env.js";
+import { Invoice } from "../invoices/invoice.model.js";
 
 const getWhatsAppMessageBody = (message) => {
   switch (message.type) {
@@ -128,6 +129,26 @@ export const processWhatsAppStatuses = async (body) => {
     const result = await WhatsappLog.updateOne(
       { messageId: status.id },
       { $set: update },
+    );
+    const deliveryError = (status.errors || [])
+      .map((error) => error.title || error.message || error.code)
+      .filter(Boolean)
+      .join("; ");
+    const invoiceUpdate = {
+      whatsappDeliveryStatus: status.status,
+      whatsappDeliveryUpdatedAt: update.deliveryStatusUpdatedAt,
+      whatsappDeliveryError:
+        status.status === "failed"
+          ? deliveryError || "WhatsApp delivery failed"
+          : null,
+    };
+    if (status.status === "failed") {
+      invoiceUpdate.whatsappStatus = "Failed";
+      invoiceUpdate.whatsappError = invoiceUpdate.whatsappDeliveryError;
+    }
+    await Invoice.updateOne(
+      { whatsappMessageId: status.id },
+      { $set: invoiceUpdate },
     );
 
     if (result.matchedCount === 0) {

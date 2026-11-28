@@ -5,6 +5,7 @@ import {
   downloadInvoicePdf,
   emailInvoice,
   getInvoice,
+  getInvoiceDashboard,
   getInvoiceProfile,
   getInvoiceWhatsAppTemplates,
   importInvoices,
@@ -48,6 +49,7 @@ router.post(
 );
 router.post("/import", handleUpload(excelUpload.single("file")), importInvoices);
 router.get("/whatsapp/templates", getInvoiceWhatsAppTemplates);
+router.get("/dashboard", getInvoiceDashboard);
 router.get("/", listInvoices);
 router.get("/:invoiceId/pdf", downloadInvoicePdf);
 router.get("/:invoiceId", getInvoice);

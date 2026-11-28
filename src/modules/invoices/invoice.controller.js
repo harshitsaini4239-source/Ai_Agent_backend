@@ -20,6 +20,7 @@ const invoiceResponse = (invoice) => ({
   company: invoice.company,
   clientEmail: invoice.clientEmail,
   clientPhone: invoice.clientPhone,
+  billingMonth: invoice.billingMonth,
   issueDate: invoice.issueDate,
   dueDate: invoice.dueDate,
   items: invoice.items,
@@ -33,6 +34,11 @@ const invoiceResponse = (invoice) => ({
   whatsappSentAt: invoice.whatsappSentAt,
   whatsappError: invoice.whatsappError,
   whatsappMessageId: invoice.whatsappMessageId,
+  whatsappDeliveryStatus: invoice.whatsappDeliveryStatus,
+  whatsappDeliveryUpdatedAt: invoice.whatsappDeliveryUpdatedAt,
+  whatsappDeliveryError: invoice.whatsappDeliveryError,
+  pdfUrl: `/api/invoices/${invoice._id}/pdf?preview=true`,
+  downloadPdfUrl: `/api/invoices/${invoice._id}/pdf`,
   createdAt: invoice.createdAt,
 });
 
@@ -280,6 +286,239 @@ export const listInvoices = async (req, res) => {
   }
 };
 
+const createChannelTotals = () => ({
+  sentCount: 0,
+  failedCount: 0,
+  notSentCount: 0,
+  sentAmount: 0,
+  failedAmount: 0,
+  notSentAmount: 0,
+});
+
+const createInvoiceTotals = () => ({
+  invoiceCount: 0,
+  totalAmount: 0,
+  email: createChannelTotals(),
+  whatsapp: createChannelTotals(),
+});
+
+const addInvoiceGroupTotals = (totals, group) => {
+  totals.invoiceCount += group.invoiceCount;
+  totals.totalAmount += group.totalAmount;
+  for (const channel of ["email", "whatsapp"]) {
+    const channelTotals = totals[channel];
+    channelTotals.sentCount += group[`${channel}SentCount`];
+    channelTotals.failedCount += group[`${channel}FailedCount`];
+    channelTotals.notSentCount += group[`${channel}NotSentCount`];
+    channelTotals.sentAmount += group[`${channel}SentAmount`];
+    channelTotals.failedAmount += group[`${channel}FailedAmount`];
+    channelTotals.notSentAmount += group[`${channel}NotSentAmount`];
+  }
+};
+
+const channelTotalsFromGroup = (group, channel) => ({
+  sentCount: group[`${channel}SentCount`],
+  failedCount: group[`${channel}FailedCount`],
+  notSentCount: group[`${channel}NotSentCount`],
+  sentAmount: group[`${channel}SentAmount`],
+  failedAmount: group[`${channel}FailedAmount`],
+  notSentAmount: group[`${channel}NotSentAmount`],
+});
+
+export const getInvoiceDashboard = async (req, res) => {
+  const currentYear = new Date().getUTCFullYear();
+  const year = req.query.year === undefined ? currentYear : Number(req.query.year);
+  const month =
+    req.query.month === undefined ? null : Number(req.query.month);
+  if (
+    !Number.isInteger(year) ||
+    year < 2000 ||
+    year > 9998 ||
+    (month !== null && (!Number.isInteger(month) || month < 1 || month > 12))
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "year must be a four-digit year and month must be between 1 and 12",
+    });
+  }
+
+  const start = new Date(Date.UTC(year, month === null ? 0 : month - 1, 1));
+  const end = new Date(
+    Date.UTC(year, month === null ? 12 : month, 1),
+  );
+  const dateRange = { $gte: start, $lt: end };
+
+  try {
+    const groups = await Invoice.aggregate([
+      {
+        $match: {
+          userId: req.user._id,
+          $or: [
+            { billingMonth: dateRange },
+            { billingMonth: null, issueDate: dateRange },
+          ],
+        },
+      },
+      {
+        $addFields: {
+          dashboardDate: { $ifNull: ["$billingMonth", "$issueDate"] },
+        },
+      },
+      {
+        $addFields: {
+          dashboardMonth: {
+            $dateToString: { format: "%Y-%m", date: "$dashboardDate" },
+          },
+        },
+      },
+      { $sort: { clientName: 1, issueDate: -1, _id: -1 } },
+      {
+        $group: {
+          _id: {
+            month: "$dashboardMonth",
+            clientName: "$clientName",
+            clientPhone: "$clientPhone",
+          },
+          invoiceCount: { $sum: 1 },
+          totalAmount: { $sum: "$total" },
+          emailSentCount: {
+            $sum: { $cond: [{ $eq: ["$emailStatus", "Sent"] }, 1, 0] },
+          },
+          emailFailedCount: {
+            $sum: { $cond: [{ $eq: ["$emailStatus", "Failed"] }, 1, 0] },
+          },
+          emailNotSentCount: {
+            $sum: { $cond: [{ $eq: ["$emailStatus", "Not sent"] }, 1, 0] },
+          },
+          emailSentAmount: {
+            $sum: { $cond: [{ $eq: ["$emailStatus", "Sent"] }, "$total", 0] },
+          },
+          emailFailedAmount: {
+            $sum: { $cond: [{ $eq: ["$emailStatus", "Failed"] }, "$total", 0] },
+          },
+          emailNotSentAmount: {
+            $sum: {
+              $cond: [{ $eq: ["$emailStatus", "Not sent"] }, "$total", 0],
+            },
+          },
+          whatsappSentCount: {
+            $sum: { $cond: [{ $eq: ["$whatsappStatus", "Sent"] }, 1, 0] },
+          },
+          whatsappFailedCount: {
+            $sum: { $cond: [{ $eq: ["$whatsappStatus", "Failed"] }, 1, 0] },
+          },
+          whatsappNotSentCount: {
+            $sum: { $cond: [{ $eq: ["$whatsappStatus", "Not sent"] }, 1, 0] },
+          },
+          whatsappSentAmount: {
+            $sum: { $cond: [{ $eq: ["$whatsappStatus", "Sent"] }, "$total", 0] },
+          },
+          whatsappFailedAmount: {
+            $sum: {
+              $cond: [{ $eq: ["$whatsappStatus", "Failed"] }, "$total", 0],
+            },
+          },
+          whatsappNotSentAmount: {
+            $sum: {
+              $cond: [{ $eq: ["$whatsappStatus", "Not sent"] }, "$total", 0],
+            },
+          },
+          invoices: {
+            $push: {
+              id: "$_id",
+              invoiceNumber: "$invoiceNumber",
+              total: "$total",
+              issueDate: "$issueDate",
+              emailStatus: "$emailStatus",
+              emailSentAt: "$emailSentAt",
+              emailError: "$emailError",
+              whatsappStatus: "$whatsappStatus",
+              whatsappDeliveryStatus: "$whatsappDeliveryStatus",
+              whatsappSentAt: "$whatsappSentAt",
+              whatsappError: "$whatsappError",
+              whatsappDeliveryError: "$whatsappDeliveryError",
+              pdfUrl: {
+                $concat: [
+                  "/api/invoices/",
+                  { $toString: "$_id" },
+                  "/pdf?preview=true",
+                ],
+              },
+              downloadPdfUrl: {
+                $concat: [
+                  "/api/invoices/",
+                  { $toString: "$_id" },
+                  "/pdf",
+                ],
+              },
+            },
+          },
+        },
+      },
+      { $sort: { "_id.month": -1, "_id.clientName": 1 } },
+    ]);
+
+    const summary = createInvoiceTotals();
+    const months = new Map();
+    const clients = new Map();
+    for (const group of groups) {
+      addInvoiceGroupTotals(summary, group);
+      let monthly = months.get(group._id.month);
+      if (!monthly) {
+        monthly = { month: group._id.month, ...createInvoiceTotals(), clients: [] };
+        months.set(group._id.month, monthly);
+      }
+      addInvoiceGroupTotals(monthly, group);
+
+      const monthClient = {
+        name: group._id.clientName,
+        phone: group._id.clientPhone,
+        invoiceCount: group.invoiceCount,
+        totalAmount: group.totalAmount,
+        email: channelTotalsFromGroup(group, "email"),
+        whatsapp: channelTotalsFromGroup(group, "whatsapp"),
+        invoices: group.invoices,
+      };
+      monthly.clients.push(monthClient);
+
+      const clientKey = `${group._id.clientName}|${group._id.clientPhone}`;
+      let client = clients.get(clientKey);
+      if (!client) {
+        client = {
+          name: group._id.clientName,
+          phone: group._id.clientPhone,
+          ...createInvoiceTotals(),
+          months: [],
+        };
+        clients.set(clientKey, client);
+      }
+      addInvoiceGroupTotals(client, group);
+      client.months.push({
+        month: group._id.month,
+        invoiceCount: group.invoiceCount,
+        totalAmount: group.totalAmount,
+        email: monthClient.email,
+        whatsapp: monthClient.whatsapp,
+        invoices: group.invoices,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      period: { year, month },
+      summary,
+      months: [...months.values()],
+      clients: [...clients.values()],
+    });
+  } catch (error) {
+    console.error("Invoice dashboard lookup failed:", error.message);
+    return res.status(500).json({
+      success: false,
+      message: "Invoice dashboard lookup failed",
+    });
+  }
+};
+
 export const getInvoice = async (req, res) => {
   try {
     const invoice = await getOwnedInvoice(req.user._id, req.params.invoiceId);
@@ -305,7 +544,12 @@ export const downloadInvoicePdf = async (req, res) => {
     const pdf = await generateInvoicePdf(invoice, profile?.logo);
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Content-Disposition", `attachment; filename="${invoiceFilename(invoice.invoiceNumber)}"`);
+    const disposition =
+      req.query.preview === "true" ? "inline" : "attachment";
+    res.setHeader(
+      "Content-Disposition",
+      `${disposition}; filename="${invoiceFilename(invoice.invoiceNumber)}"`,
+    );
     return res.status(200).send(pdf);
   } catch (error) {
     console.error("Invoice PDF generation failed:", error.message);
@@ -369,7 +613,13 @@ export const emailInvoice = async (req, res) => {
     console.error("Invoice email failed:", error.message);
     await Invoice.updateOne(
       { _id: req.params.invoiceId, userId: req.user._id },
-      { $set: { emailStatus: "Failed", emailError: error.message } },
+      {
+        $set: {
+          emailStatus: "Failed",
+          emailSentAt: null,
+          emailError: error.message,
+        },
+      },
     ).catch((updateError) =>
       console.error("Invoice email status update failed:", updateError.message),
     );
@@ -484,6 +734,9 @@ export const whatsappInvoice = async (req, res) => {
           whatsappError: null,
           whatsappMessageId: messageId,
           whatsappTemplateName: templateName.trim(),
+          whatsappDeliveryStatus: null,
+          whatsappDeliveryUpdatedAt: null,
+          whatsappDeliveryError: null,
         },
       },
     );
@@ -504,6 +757,10 @@ export const whatsappInvoice = async (req, res) => {
             whatsappStatus: "Failed",
             whatsappError: error.message,
             whatsappTemplateName: templateName.trim(),
+            whatsappMessageId: null,
+            whatsappDeliveryStatus: null,
+            whatsappDeliveryUpdatedAt: null,
+            whatsappDeliveryError: null,
           },
         },
       ).catch((updateError) =>

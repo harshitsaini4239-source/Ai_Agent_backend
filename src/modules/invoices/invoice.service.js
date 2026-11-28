@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
 
@@ -10,9 +11,15 @@ const normalizeHeader = (value) =>
     .replace(/[^a-z0-9]/g, "");
 
 const HEADER_ALIASES = {
-  clientName: ["clientname", "customername", "client", "customer"],
-  clientEmail: ["email", "clientemail", "customeremail"],
-  clientPhone: ["phone", "mobile", "clientphone", "customerphone"],
+  clientName: ["clientname", "customername", "client", "customer", "name"],
+  clientEmail: ["email", "emailaddress", "clientemail", "customeremail"],
+  clientPhone: [
+    "phone",
+    "mobile",
+    "mobilenumber",
+    "clientphone",
+    "customerphone",
+  ],
   invoiceNumber: ["invoicenumber", "invoiceno", "invoice"],
   issueDate: ["date", "invoicedate", "issuedate"],
   dueDate: ["duedate", "paymentduedate"],
@@ -20,6 +27,32 @@ const HEADER_ALIASES = {
   quantity: ["quantity", "qty"],
   unitPrice: ["unitprice", "price", "rate"],
   taxRate: ["tax", "taxpercent", "taxrate", "taxpercentage"],
+};
+
+const MONTHS = {
+  jan: 0,
+  january: 0,
+  feb: 1,
+  february: 1,
+  mar: 2,
+  march: 2,
+  apr: 3,
+  april: 3,
+  may: 4,
+  jun: 5,
+  june: 5,
+  jul: 6,
+  july: 6,
+  aug: 7,
+  august: 7,
+  sep: 8,
+  september: 8,
+  oct: 9,
+  october: 9,
+  nov: 10,
+  november: 10,
+  dec: 11,
+  december: 11,
 };
 
 const excelDate = (value) => {
@@ -46,13 +79,124 @@ const cellText = (value) => {
 };
 
 const numericCell = (value, label, rowNumber, { minimum = 0 } = {}) => {
-  const parsed = Number(value);
+  const parsed = Number(
+    typeof value === "string" ? value.replace(/,/g, "").trim() : value,
+  );
   if (!Number.isFinite(parsed) || parsed < minimum) {
     throw new Error(
       `Row ${rowNumber}: ${label} must be a number greater than or equal to ${minimum}.`,
     );
   }
   return parsed;
+};
+
+const getMonthlyBalanceColumns = (headers) =>
+  [...headers.entries()]
+    .map(([column, header]) => {
+      const match = header.match(/^totalbalance([a-z]+)(\d{4})$/);
+      if (!match || !(match[1] in MONTHS)) return null;
+      const year = Number(match[2]);
+      return {
+        column,
+        year,
+        month: MONTHS[match[1]],
+        label: `${match[1].slice(0, 1).toUpperCase()}${match[1].slice(1)}-${year}`,
+      };
+    })
+    .filter(Boolean)
+    .sort((left, right) => left.year - right.year || left.month - right.month);
+
+const parseMonthlyBalanceRows = (worksheet, columns, monthColumns, company) => {
+  const companySnapshot = {
+    name: company.companyName,
+    address: company.address || "",
+    email: company.email || "",
+    phone: company.phone || "",
+    gstin: company.gstin || "",
+  };
+  const today = new Date();
+  const issueDate = new Date(
+    Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()),
+  );
+  const invoices = [];
+  const invoiceNumbers = new Set();
+  const clientMonths = new Set();
+
+  worksheet.eachRow((row, rowNumber) => {
+    if (rowNumber === 1) return;
+    const hasData = row.values.slice(1).some((value) => cellText(value) !== "");
+    if (!hasData) return;
+
+    const clientName = cellText(row.getCell(columns.clientName).value);
+    const clientPhone = cellText(row.getCell(columns.clientPhone).value);
+    const clientEmail = columns.clientEmail
+      ? cellText(row.getCell(columns.clientEmail).value).toLowerCase()
+      : "";
+    if (!clientName || !clientPhone) {
+      throw new Error(`Row ${rowNumber}: Name and Mobile Number are required.`);
+    }
+
+    const latestBalance = [...monthColumns]
+      .reverse()
+      .map((month) => ({
+        ...month,
+        value: row.getCell(month.column).value,
+      }))
+      .find((month) => cellText(month.value) !== "");
+    if (!latestBalance) {
+      throw new Error(
+        `Row ${rowNumber}: no monthly Total Balance value was provided.`,
+      );
+    }
+
+    const balance = roundMoney(
+      numericCell(latestBalance.value, "Total Balance", rowNumber),
+    );
+    const monthKey = `${latestBalance.year}-${String(latestBalance.month + 1).padStart(2, "0")}`;
+    const clientKey = `${clientName.toLowerCase()}|${clientPhone.replace(/\D/g, "")}|${monthKey}`;
+    if (clientMonths.has(clientKey)) {
+      throw new Error(
+        `Row ${rowNumber}: duplicate client and month (${clientName}, ${latestBalance.label}).`,
+      );
+    }
+    clientMonths.add(clientKey);
+
+    const hash = createHash("sha256")
+      .update(`${clientKey}|${clientEmail}`)
+      .digest("hex")
+      .slice(0, 8)
+      .toUpperCase();
+    const invoiceNumber = `INV-${monthKey.replace("-", "")}-${hash}`;
+    if (invoiceNumbers.has(invoiceNumber)) {
+      throw new Error(`Row ${rowNumber}: generated a duplicate invoice number.`);
+    }
+    invoiceNumbers.add(invoiceNumber);
+
+    const item = {
+      description: `Outstanding balance - ${latestBalance.label}`,
+      quantity: 1,
+      unitPrice: balance,
+      taxRate: 0,
+      amount: balance,
+      taxAmount: 0,
+    };
+    invoices.push({
+      invoiceNumber,
+      clientName,
+      clientEmail,
+      clientPhone,
+      billingMonth: new Date(Date.UTC(latestBalance.year, latestBalance.month, 1)),
+      issueDate,
+      dueDate: null,
+      items: [item],
+      subtotal: balance,
+      taxTotal: 0,
+      total: balance,
+      company: companySnapshot,
+    });
+  });
+
+  return invoices;
 };
 
 export const parseInvoiceWorkbook = async (buffer, company) => {
@@ -77,6 +221,25 @@ export const parseInvoiceWorkbook = async (buffer, company) => {
       aliases.includes(header),
     );
     if (match) columns[field] = match[0];
+  }
+  const monthColumns = getMonthlyBalanceColumns(headers);
+  if (
+    monthColumns.length &&
+    columns.clientName &&
+    columns.clientPhone &&
+    !columns.invoiceNumber &&
+    !columns.description
+  ) {
+    const invoices = parseMonthlyBalanceRows(
+      worksheet,
+      columns,
+      monthColumns,
+      company,
+    );
+    if (invoices.length === 0) {
+      throw new Error("The Excel sheet contains no client balance rows.");
+    }
+    return invoices;
   }
 
   const required = [

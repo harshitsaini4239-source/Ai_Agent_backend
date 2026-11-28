@@ -24,6 +24,7 @@ const invoiceSchema = new mongoose.Schema(
     clientName: { type: String, required: true, trim: true },
     clientEmail: { type: String, default: "" },
     clientPhone: { type: String, default: "" },
+    billingMonth: { type: Date, default: null },
     issueDate: { type: Date, required: true },
     dueDate: { type: Date, default: null },
     items: { type: [invoiceItemSchema], required: true },
@@ -45,10 +46,15 @@ const invoiceSchema = new mongoose.Schema(
     whatsappError: { type: String, default: null },
     whatsappMessageId: { type: String, default: null },
     whatsappTemplateName: { type: String, default: null },
+    whatsappDeliveryStatus: { type: String, default: null },
+    whatsappDeliveryUpdatedAt: { type: Date, default: null },
+    whatsappDeliveryError: { type: String, default: null },
   },
   { timestamps: true },
 );
 
 invoiceSchema.index({ userId: 1, invoiceNumberKey: 1 }, { unique: true });
+invoiceSchema.index({ userId: 1, billingMonth: 1 });
+invoiceSchema.index({ userId: 1, issueDate: 1 });
 
 export const Invoice = mongoose.model("Invoice", invoiceSchema);
