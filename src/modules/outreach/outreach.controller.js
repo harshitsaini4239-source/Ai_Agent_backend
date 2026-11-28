@@ -197,7 +197,7 @@ export const getWhatsappRepliesHistory = async (req, res) => {
       .select(
         "_id messageId name phone message direction status media createdAt",
       )
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: -1, _id: -1 })
       .lean();
 
     return res.status(200).json({
