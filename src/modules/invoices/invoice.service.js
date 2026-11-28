@@ -382,6 +382,18 @@ export const parseInvoiceWorkbook = async (buffer, company) => {
 const formatDate = (date) =>
   date ? new Date(date).toISOString().slice(0, 10) : "-";
 
+const normalizeLogoBuffer = (data) => {
+  if (Buffer.isBuffer(data)) return data;
+  if (data instanceof Uint8Array) return Buffer.from(data);
+  if (data?._bsontype === "Binary" && data.buffer instanceof Uint8Array) {
+    const length = Number.isInteger(data.position)
+      ? data.position
+      : data.buffer.length;
+    return Buffer.from(data.buffer.subarray(0, length));
+  }
+  throw new Error("Stored company logo data is not a supported binary image");
+};
+
 export const generateInvoicePdf = (invoice, logo = null) =>
   new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 48 });
@@ -395,10 +407,14 @@ export const generateInvoicePdf = (invoice, logo = null) =>
     const company = invoice.company;
     if (logo?.data && ["image/png", "image/jpeg"].includes(logo.contentType)) {
       try {
-        doc.image(logo.data, left, 42, { fit: [95, 55] });
-      } catch {
+        doc.image(normalizeLogoBuffer(logo.data), left, 42, { fit: [95, 55] });
+      } catch (error) {
         doc.destroy();
-        reject(new Error("The saved company logo could not be rendered."));
+        reject(
+          new Error(
+            `The saved company logo could not be rendered: ${error.message}`,
+          ),
+        );
         return;
       }
     }
