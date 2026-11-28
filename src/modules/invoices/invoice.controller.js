@@ -241,6 +241,7 @@ export const importInvoices = async (req, res) => {
         message: "No invoices were created; rows without a valid mobile number or balance were skipped.",
         count: 0,
         skippedRows: parsedWorkbook.skippedRows,
+        skippedRowDetails: parsedWorkbook.skippedRowDetails,
         data: [],
       });
     }
@@ -271,6 +272,7 @@ export const importInvoices = async (req, res) => {
       success: true,
       count: created.length,
       skippedRows: parsedWorkbook.skippedRows,
+      skippedRowDetails: parsedWorkbook.skippedRowDetails,
       data: created.map(invoiceResponse),
     });
   } catch (error) {

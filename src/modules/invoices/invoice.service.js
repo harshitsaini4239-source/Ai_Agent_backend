@@ -90,6 +90,14 @@ const numericCell = (value, label, rowNumber, { minimum = 0 } = {}) => {
   return parsed;
 };
 
+const parseBalanceCell = (value) => {
+  const raw = cellText(value).replace(/[\s,₹]/g, "");
+  if (!raw) return null;
+  const amount = Number(raw);
+  if (!Number.isFinite(amount) || amount < 0) return null;
+  return roundMoney(amount);
+};
+
 const getMonthlyBalanceColumns = (headers) =>
   [...headers.entries()]
     .map(([column, header]) => {
@@ -122,6 +130,13 @@ const parseMonthlyBalanceRows = (worksheet, columns, monthColumns, company) => {
   const invoiceNumbers = new Set();
   const clientMonths = new Set();
   let skippedRows = 0;
+  const skippedRowDetails = [];
+  const skipRow = (rowNumber, reason) => {
+    skippedRows += 1;
+    if (skippedRowDetails.length < 100) {
+      skippedRowDetails.push({ row: rowNumber, reason });
+    }
+  };
 
   worksheet.eachRow((row, rowNumber) => {
     if (rowNumber === 1) return;
@@ -131,7 +146,7 @@ const parseMonthlyBalanceRows = (worksheet, columns, monthColumns, company) => {
     const clientPhone = cellText(row.getCell(columns.clientPhone).value);
     const phoneDigits = clientPhone.replace(/\D/g, "");
     if (phoneDigits.length < 7 || phoneDigits.length > 15) {
-      skippedRows += 1;
+      skipRow(rowNumber, "Missing or invalid mobile number");
       return;
     }
 
@@ -149,13 +164,15 @@ const parseMonthlyBalanceRows = (worksheet, columns, monthColumns, company) => {
       }))
       .find((month) => cellText(month.value) !== "");
     if (!latestBalance) {
-      skippedRows += 1;
+      skipRow(rowNumber, "No monthly balance value");
       return;
     }
 
-    const balance = roundMoney(
-      numericCell(latestBalance.value, "Total Balance", rowNumber),
-    );
+    const balance = parseBalanceCell(latestBalance.value);
+    if (balance === null) {
+      skipRow(rowNumber, "Latest monthly balance is not a valid non-negative amount");
+      return;
+    }
     const monthKey = `${latestBalance.year}-${String(latestBalance.month + 1).padStart(2, "0")}`;
     const clientKey = `${clientName.toLowerCase()}|${phoneDigits}|${monthKey}`;
     if (clientMonths.has(clientKey)) {
@@ -200,7 +217,7 @@ const parseMonthlyBalanceRows = (worksheet, columns, monthColumns, company) => {
     });
   });
 
-  return { invoices, skippedRows };
+  return { invoices, skippedRows, skippedRowDetails };
 };
 
 export const parseInvoiceWorkbook = async (buffer, company) => {
@@ -358,6 +375,7 @@ export const parseInvoiceWorkbook = async (buffer, company) => {
       };
     }),
     skippedRows: 0,
+    skippedRowDetails: [],
   };
 };
 
