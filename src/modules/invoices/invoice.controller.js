@@ -18,6 +18,8 @@ const invoiceResponse = (invoice) => ({
   id: invoice._id,
   invoiceNumber: invoice.invoiceNumber,
   clientName: invoice.clientName,
+  clientAddress: invoice.clientAddress,
+  placeOfSupply: invoice.placeOfSupply,
   company: {
     ...invoice.company,
     name: getInvoiceDisplayName(invoice.company?.name),
