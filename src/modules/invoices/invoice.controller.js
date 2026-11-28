@@ -233,7 +233,17 @@ export const importInvoices = async (req, res) => {
   try {
     const profile = await ensureInvoiceProfile(req);
 
-    const parsedInvoices = await parseInvoiceWorkbook(req.file.buffer, profile);
+    const parsedWorkbook = await parseInvoiceWorkbook(req.file.buffer, profile);
+    const parsedInvoices = parsedWorkbook.invoices;
+    if (parsedInvoices.length === 0) {
+      return res.status(200).json({
+        success: true,
+        message: "No invoices were created; rows without a valid mobile number or balance were skipped.",
+        count: 0,
+        skippedRows: parsedWorkbook.skippedRows,
+        data: [],
+      });
+    }
     const invoiceNumbers = parsedInvoices.map((invoice) => invoice.invoiceNumber);
     const existing = await Invoice.find({
       userId: req.user._id,
@@ -260,6 +270,7 @@ export const importInvoices = async (req, res) => {
     return res.status(201).json({
       success: true,
       count: created.length,
+      skippedRows: parsedWorkbook.skippedRows,
       data: created.map(invoiceResponse),
     });
   } catch (error) {

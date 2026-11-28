@@ -121,20 +121,25 @@ const parseMonthlyBalanceRows = (worksheet, columns, monthColumns, company) => {
   const invoices = [];
   const invoiceNumbers = new Set();
   const clientMonths = new Set();
+  let skippedRows = 0;
 
   worksheet.eachRow((row, rowNumber) => {
     if (rowNumber === 1) return;
     const hasData = row.values.slice(1).some((value) => cellText(value) !== "");
     if (!hasData) return;
 
-    const clientName = cellText(row.getCell(columns.clientName).value);
     const clientPhone = cellText(row.getCell(columns.clientPhone).value);
+    const phoneDigits = clientPhone.replace(/\D/g, "");
+    if (phoneDigits.length < 7 || phoneDigits.length > 15) {
+      skippedRows += 1;
+      return;
+    }
+
+    const clientName =
+      cellText(row.getCell(columns.clientName).value) || clientPhone;
     const clientEmail = columns.clientEmail
       ? cellText(row.getCell(columns.clientEmail).value).toLowerCase()
       : "";
-    if (!clientName || !clientPhone) {
-      throw new Error(`Row ${rowNumber}: Name and Mobile Number are required.`);
-    }
 
     const latestBalance = [...monthColumns]
       .reverse()
@@ -144,16 +149,15 @@ const parseMonthlyBalanceRows = (worksheet, columns, monthColumns, company) => {
       }))
       .find((month) => cellText(month.value) !== "");
     if (!latestBalance) {
-      throw new Error(
-        `Row ${rowNumber}: no monthly Total Balance value was provided.`,
-      );
+      skippedRows += 1;
+      return;
     }
 
     const balance = roundMoney(
       numericCell(latestBalance.value, "Total Balance", rowNumber),
     );
     const monthKey = `${latestBalance.year}-${String(latestBalance.month + 1).padStart(2, "0")}`;
-    const clientKey = `${clientName.toLowerCase()}|${clientPhone.replace(/\D/g, "")}|${monthKey}`;
+    const clientKey = `${clientName.toLowerCase()}|${phoneDigits}|${monthKey}`;
     if (clientMonths.has(clientKey)) {
       throw new Error(
         `Row ${rowNumber}: duplicate client and month (${clientName}, ${latestBalance.label}).`,
@@ -196,7 +200,7 @@ const parseMonthlyBalanceRows = (worksheet, columns, monthColumns, company) => {
     });
   });
 
-  return invoices;
+  return { invoices, skippedRows };
 };
 
 export const parseInvoiceWorkbook = async (buffer, company) => {
@@ -230,16 +234,13 @@ export const parseInvoiceWorkbook = async (buffer, company) => {
     !columns.invoiceNumber &&
     !columns.description
   ) {
-    const invoices = parseMonthlyBalanceRows(
+    const result = parseMonthlyBalanceRows(
       worksheet,
       columns,
       monthColumns,
       company,
     );
-    if (invoices.length === 0) {
-      throw new Error("The Excel sheet contains no client balance rows.");
-    }
-    return invoices;
+    return result;
   }
 
   const required = [
@@ -341,15 +342,23 @@ export const parseInvoiceWorkbook = async (buffer, company) => {
 
   if (invoices.size === 0) throw new Error("The Excel sheet contains no invoice rows.");
 
-  return [...invoices.values()].map((invoice) => {
-    const subtotal = roundMoney(
-      invoice.items.reduce((sum, item) => sum + item.amount, 0),
-    );
-    const taxTotal = roundMoney(
-      invoice.items.reduce((sum, item) => sum + item.taxAmount, 0),
-    );
-    return { ...invoice, subtotal, taxTotal, total: roundMoney(subtotal + taxTotal) };
-  });
+  return {
+    invoices: [...invoices.values()].map((invoice) => {
+      const subtotal = roundMoney(
+        invoice.items.reduce((sum, item) => sum + item.amount, 0),
+      );
+      const taxTotal = roundMoney(
+        invoice.items.reduce((sum, item) => sum + item.taxAmount, 0),
+      );
+      return {
+        ...invoice,
+        subtotal,
+        taxTotal,
+        total: roundMoney(subtotal + taxTotal),
+      };
+    }),
+    skippedRows: 0,
+  };
 };
 
 const formatDate = (date) =>
