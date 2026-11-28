@@ -1,6 +1,8 @@
 import { EmailLog } from "./emailLog.model.js";
 import { WhatsappLog } from "./whatsappLog.model.js";
 
+const ignoredWhatsAppDeliveryErrorCodes = [131049, 131026, 130472];
+
 const getDateParts = (date, timeZone) => {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
@@ -99,8 +101,8 @@ const getDailyBreakdown = (startDate, endDate, whatsappSends, emailSends) => {
   ) {
     days.set(date, {
       date,
-      whatsapp: { count: 0, byHour: [], byCategory: [] },
-      email: { count: 0, byHour: [], byCategory: [] },
+      whatsapp: { count: 0, byHour: [], byCategory: [], delivered: [] },
+      email: { count: 0, byHour: [], byCategory: [], sentRecipients: [] },
     });
   }
 
@@ -134,8 +136,56 @@ const getDailyBreakdown = (startDate, endDate, whatsappSends, emailSends) => {
 
   return [...days.values()].map((daily) => ({
     ...daily,
+    whatsapp: {
+      ...daily.whatsapp,
+      deliveredCount: daily.whatsapp.delivered.length,
+    },
+    email: {
+      ...daily.email,
+      sentRecipientCount: daily.email.sentRecipients.length,
+    },
     totalCount: daily.whatsapp.count + daily.email.count,
   }));
+};
+
+const getDailyRecipients = async (Model, match, timeZone, channel) => {
+  const fields =
+    channel === "whatsapp"
+      ? "phone name messageId templateName category createdAt deliveryStatus deliveryStatusUpdatedAt"
+      : "recipientEmail recipientName subject category createdAt";
+  const logs = await Model.find(match)
+    .select(fields)
+    .sort({ createdAt: 1 })
+    .lean();
+  const recipientsByDate = new Map();
+
+  for (const log of logs) {
+    const date = getDateKey(log.createdAt, timeZone);
+    const recipients = recipientsByDate.get(date) || [];
+    recipients.push(
+      channel === "whatsapp"
+        ? {
+            recipient: log.phone,
+            name: log.name || "",
+            messageId: log.messageId || null,
+            templateName: log.templateName || null,
+            category: log.category || "Uncategorized",
+            deliveryStatus: log.deliveryStatus,
+            sentAt: log.createdAt,
+            deliveredAt: log.deliveryStatusUpdatedAt || null,
+          }
+        : {
+            recipient: log.recipientEmail,
+            name: log.recipientName || "",
+            subject: log.subject,
+            category: log.category || "Uncategorized",
+            sentAt: log.createdAt,
+          },
+    );
+    recipientsByDate.set(date, recipients);
+  }
+
+  return recipientsByDate;
 };
 
 const getPeriodTotals = (daily) => {
@@ -143,6 +193,8 @@ const getPeriodTotals = (daily) => {
     whatsapp: 0,
     email: 0,
     total: 0,
+    whatsappDeliveredCount: 0,
+    emailSentRecipientCount: 0,
     whatsappByCategory: new Map(),
     emailByCategory: new Map(),
   };
@@ -151,6 +203,8 @@ const getPeriodTotals = (daily) => {
     totals.whatsapp += item.whatsapp.count;
     totals.email += item.email.count;
     totals.total += item.totalCount;
+    totals.whatsappDeliveredCount += item.whatsapp.deliveredCount;
+    totals.emailSentRecipientCount += item.email.sentRecipientCount;
 
     for (const [channel, key] of [
       ["whatsapp", "whatsappByCategory"],
@@ -180,8 +234,8 @@ const getTodaySends = async (Model, match, timeZone, channel) => {
   const logs = await Model.find(match)
     .select(
       channel === "whatsapp"
-        ? "phone messageId templateName category createdAt"
-        : "recipientEmail subject category createdAt",
+        ? "phone messageId templateName category createdAt deliveryStatus"
+        : "recipientEmail recipientName subject category createdAt",
     )
     .sort({ createdAt: 1 })
     .lean();
@@ -193,9 +247,11 @@ const getTodaySends = async (Model, match, timeZone, channel) => {
           messageId: log.messageId || null,
           templateName: log.templateName || null,
           category: log.category || "Uncategorized",
+          deliveryStatus: log.deliveryStatus || null,
         }
       : {
           recipient: log.recipientEmail,
+          name: log.recipientName || "",
           subject: log.subject,
           category: log.category || "Uncategorized",
         }),
@@ -269,6 +325,10 @@ export const getOutreachStats = async (req, res) => {
     const whatsappMatch = {
       status: "Success",
       direction: "outbound",
+      deliveryStatus: { $ne: "failed" },
+      "deliveryErrors.code": {
+        $nin: ignoredWhatsAppDeliveryErrorCodes,
+      },
       createdAt: { $gte: queryStart, $lte: now },
     };
     const emailMatch = {
@@ -276,36 +336,89 @@ export const getOutreachStats = async (req, res) => {
       createdAt: { $gte: queryStart, $lte: now },
     };
 
-    const [whatsappByDay, emailByDay, todayWhatsapp, todayEmail] =
-      await Promise.all([
-        getSuccessfulDailySends(WhatsappLog, whatsappMatch, timeZone),
-        getSuccessfulDailySends(EmailLog, emailMatch, timeZone),
-        getTodaySends(
-          WhatsappLog,
-          {
-            status: "Success",
-            direction: "outbound",
-            createdAt: { $gte: todayStart, $lt: tomorrowStart },
+    const deliveredWhatsappMatch = {
+      status: "Success",
+      direction: "outbound",
+      deliveryStatus: { $in: ["delivered", "read"] },
+      createdAt: { $gte: queryStart, $lte: now },
+    };
+    const [
+      whatsappByDay,
+      emailByDay,
+      todayWhatsapp,
+      todayEmail,
+      deliveredWhatsappByDay,
+      sentEmailsByDay,
+    ] = await Promise.all([
+      getSuccessfulDailySends(WhatsappLog, whatsappMatch, timeZone),
+      getSuccessfulDailySends(EmailLog, emailMatch, timeZone),
+      getTodaySends(
+        WhatsappLog,
+        {
+          status: "Success",
+          direction: "outbound",
+          deliveryStatus: { $ne: "failed" },
+          "deliveryErrors.code": {
+            $nin: ignoredWhatsAppDeliveryErrorCodes,
           },
-          timeZone,
-          "whatsapp",
-        ),
-        getTodaySends(
-          EmailLog,
-          {
-            status: "Success",
-            createdAt: { $gte: todayStart, $lt: tomorrowStart },
-          },
-          timeZone,
-          "email",
-        ),
-      ]);
+          createdAt: { $gte: todayStart, $lt: tomorrowStart },
+        },
+        timeZone,
+        "whatsapp",
+      ),
+      getTodaySends(
+        EmailLog,
+        {
+          status: "Success",
+          createdAt: { $gte: todayStart, $lt: tomorrowStart },
+        },
+        timeZone,
+        "email",
+      ),
+      getDailyRecipients(
+        WhatsappLog,
+        deliveredWhatsappMatch,
+        timeZone,
+        "whatsapp",
+      ),
+      getDailyRecipients(EmailLog, emailMatch, timeZone, "email"),
+    ]);
 
-    const monthDaily = getDailyBreakdown(
+    const addDailyRecipients = (daily, channel, recipientsByDate, field) => {
+      for (const item of daily) {
+        item[channel][field] = recipientsByDate.get(item.date) || [];
+      }
+      return daily.map((item) => ({
+        ...item,
+        [channel]:
+          channel === "whatsapp"
+            ? {
+                ...item.whatsapp,
+                deliveredCount: item.whatsapp.delivered.length,
+              }
+            : {
+                ...item.email,
+                sentRecipientCount: item.email.sentRecipients.length,
+              },
+      }));
+    };
+
+    const monthDailyBase = getDailyBreakdown(
       monthStart,
       today,
       whatsappByDay,
       emailByDay,
+    );
+    const monthDaily = addDailyRecipients(
+      addDailyRecipients(
+        monthDailyBase,
+        "whatsapp",
+        deliveredWhatsappByDay,
+        "delivered",
+      ),
+      "email",
+      sentEmailsByDay,
+      "sentRecipients",
     );
     const weekDaily = monthDaily.filter(
       (daily) => daily.date >= weekStart && daily.date <= today,
@@ -313,8 +426,21 @@ export const getOutreachStats = async (req, res) => {
     const todayDaily = monthDaily.find((daily) => daily.date === today);
     const weeklyTotals = getPeriodTotals(weekDaily);
     const monthlyTotals = getPeriodTotals(monthDaily);
-    const rangeDaily = hasDateRange
+    const rangeDailyBase = hasDateRange
       ? getDailyBreakdown(from, to, whatsappByDay, emailByDay)
+      : null;
+    const rangeDaily = rangeDailyBase
+      ? addDailyRecipients(
+          addDailyRecipients(
+            rangeDailyBase,
+            "whatsapp",
+            deliveredWhatsappByDay,
+            "delivered",
+          ),
+          "email",
+          sentEmailsByDay,
+          "sentRecipients",
+        )
       : null;
     const rangeTotals = rangeDaily ? getPeriodTotals(rangeDaily) : null;
 
@@ -327,10 +453,22 @@ export const getOutreachStats = async (req, res) => {
         whatsappCount: todayDaily.whatsapp.count,
         emailCount: todayDaily.email.count,
         totalCount: todayDaily.totalCount,
+        whatsappDeliveredCount: todayDaily.whatsapp.deliveredCount,
+        emailSentRecipientCount: todayDaily.email.sentRecipientCount,
         whatsappByCategory: todayDaily.whatsapp.byCategory,
         emailByCategory: todayDaily.email.byCategory,
-        whatsapp: { count: todayWhatsapp.length, sent: todayWhatsapp },
-        email: { count: todayEmail.length, sent: todayEmail },
+        whatsapp: {
+          count: todayDaily.whatsapp.count,
+          sent: todayWhatsapp,
+          deliveredCount: todayDaily.whatsapp.deliveredCount,
+          delivered: todayDaily.whatsapp.delivered,
+        },
+        email: {
+          count: todayDaily.email.count,
+          sent: todayEmail,
+          sentRecipientCount: todayDaily.email.sentRecipientCount,
+          sentRecipients: todayDaily.email.sentRecipients,
+        },
       },
       weekly: {
         from: weekStart,
@@ -338,6 +476,8 @@ export const getOutreachStats = async (req, res) => {
         whatsappCount: weeklyTotals.whatsapp,
         emailCount: weeklyTotals.email,
         totalCount: weeklyTotals.total,
+        whatsappDeliveredCount: weeklyTotals.whatsappDeliveredCount,
+        emailSentRecipientCount: weeklyTotals.emailSentRecipientCount,
         whatsappByCategory: weeklyTotals.whatsappByCategory,
         emailByCategory: weeklyTotals.emailByCategory,
         daily: weekDaily,
@@ -349,6 +489,8 @@ export const getOutreachStats = async (req, res) => {
         whatsappCount: monthlyTotals.whatsapp,
         emailCount: monthlyTotals.email,
         totalCount: monthlyTotals.total,
+        whatsappDeliveredCount: monthlyTotals.whatsappDeliveredCount,
+        emailSentRecipientCount: monthlyTotals.emailSentRecipientCount,
         whatsappByCategory: monthlyTotals.whatsappByCategory,
         emailByCategory: monthlyTotals.emailByCategory,
         daily: monthDaily,
@@ -361,6 +503,8 @@ export const getOutreachStats = async (req, res) => {
               whatsappCount: rangeTotals.whatsapp,
               emailCount: rangeTotals.email,
               totalCount: rangeTotals.total,
+              whatsappDeliveredCount: rangeTotals.whatsappDeliveredCount,
+              emailSentRecipientCount: rangeTotals.emailSentRecipientCount,
               whatsappByCategory: rangeTotals.whatsappByCategory,
               emailByCategory: rangeTotals.emailByCategory,
               daily: rangeDaily,
