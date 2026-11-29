@@ -66,6 +66,8 @@ const escapeHtml = (value) =>
 const invoiceFilename = (invoiceNumber) =>
   `invoice-${invoiceNumber.replace(/[^a-zA-Z0-9._-]/g, "_")}.pdf`;
 
+const invoiceTemplateReviewStatuses = new Set(["PENDING", "IN_REVIEW"]);
+
 const ensureInvoiceProfile = async (req) => {
   const requestedName =
     typeof req.body?.companyName === "string"
@@ -676,7 +678,9 @@ export const getInvoiceWhatsAppTemplates = async (req, res) => {
       success: true,
       data: templates.filter(
         (template) =>
-          template.status === "APPROVED" &&
+          (template.status === "APPROVED" ||
+            (template.name === "ecurve_invoice_bill" &&
+              invoiceTemplateReviewStatuses.has(template.status))) &&
           template.components?.some(
             (component) =>
               component.type === "HEADER" && component.format === "DOCUMENT",

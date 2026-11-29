@@ -26,8 +26,6 @@ export const registerUser = async (req, res, next) => {
         _id: user._id,
         name: user.name,
         email: user.email,
-        role: user.role,
-        workspaceId: user.workspaceId,
         token: generateToken(user._id),
       });
     } else {
@@ -50,8 +48,6 @@ export const authUser = async (req, res, next) => {
         _id: user._id,
         name: user.name,
         email: user.email,
-        role: user.role,
-        workspaceId: user.workspaceId,
         token: generateToken(user._id),
       });
     } else {
@@ -66,32 +62,22 @@ export const authUser = async (req, res, next) => {
 
 export const resetPassword = async (req, res, next) => {
   try {
-    const { currentPassword, newPassword } = req.body;
+    const { email, newPassword } = req.body;
 
-    if (
-      typeof currentPassword !== "string" ||
-      !currentPassword ||
-      typeof newPassword !== "string" ||
-      newPassword.length < 8
-    ) {
+    if (!email || !newPassword) {
       return res
         .status(400)
         .json({
           success: false,
-          message: "Current password and a new password of at least 8 characters are required",
+          message: "Email and new password are required",
         });
     }
 
-    const user = await User.findById(req.user._id);
+    const user = await User.findOne({ email });
     if (!user) {
       return res
         .status(404)
         .json({ success: false, message: "User not found" });
-    }
-    if (!(await user.matchPassword(currentPassword))) {
-      return res
-        .status(401)
-        .json({ success: false, message: "Current password is incorrect" });
     }
 
     user.password = newPassword;
@@ -99,7 +85,7 @@ export const resetPassword = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
-      message: "Password changed successfully",
+      message: "Password reset successfully",
     });
   } catch (error) {
     next(error);

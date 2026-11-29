@@ -6,8 +6,6 @@ import { errorHandler } from "./src/middlewares/errorHandler.js";
 import leadsRouter from "./src/modules/leads/leads.routes.js";
 import authRouter from "./src/modules/auth/auth.routes.js";
 import invoicesRouter from "./src/modules/invoices/invoice.routes.js";
-import promisesRouter from "./src/modules/promises/promises.routes.js";
-import { startPromiseDeadlineReminderScheduler } from "./src/modules/promises/promise.service.js";
 import {
   getWhatsappRepliesHistory,
   getWhatsappReplyMedia,
@@ -23,7 +21,6 @@ app.use(express.json());
 app.use("/api/auth", authRouter);
 app.use("/api/leads", leadsRouter);
 app.use("/api/invoices", invoicesRouter);
-app.use("/api/promises", promisesRouter);
 
 app.get("/webhook", verifyWhatsappWebhook);
 
@@ -81,7 +78,6 @@ app.use(errorHandler);
 const startServer = async () => {
   try {
     await connectDB();
-    startPromiseDeadlineReminderScheduler();
     app.listen(ENV.PORT, () => {
       console.log(`🚀 [BACKEND ONLINE] http://localhost:${ENV.PORT}`);
     });
