@@ -6,8 +6,19 @@ const userSchema = new mongoose.Schema(
     email: { type: String, required: true, unique: true, lowercase: true },
     password: { type: String, required: true },
     name: { type: String, required: true },
+    role: {
+      type: String,
+      enum: ["admin", "trainer", "employee"],
+      default: "employee",
+    },
+    workspaceId: { type: String, default: null },
   },
   { timestamps: true },
+);
+
+userSchema.index(
+  { role: 1 },
+  { unique: true, partialFilterExpression: { role: "admin" } },
 );
 
 userSchema.pre("save", async function (next) {

@@ -4,6 +4,7 @@ dotenv.config();
 export const ENV = {
   PORT: process.env.PORT || 6000,
   MONGO_URI: process.env.MONGO_URI,
+  PROMISES_BOOTSTRAP_TOKEN: process.env.PROMISES_BOOTSTRAP_TOKEN,
   GOOGLE_MAPS_API_KEY: process.env.GOOGLE_MAPS_API_KEY,
   AI_API_KEY: process.env.AI_API_KEY,
   AI_MODEL: process.env.AI_MODEL || "gemini-1.5-flash",
