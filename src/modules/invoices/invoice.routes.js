@@ -2,6 +2,7 @@ import { Router } from "express";
 import multer from "multer";
 import { protect } from "../../middlewares/auth.middleware.js";
 import {
+  deleteInvoice,
   downloadInvoicePdf,
   emailInvoice,
   getInvoice,
@@ -53,6 +54,7 @@ router.get("/dashboard", getInvoiceDashboard);
 router.get("/", listInvoices);
 router.get("/:invoiceId/pdf", downloadInvoicePdf);
 router.get("/:invoiceId", getInvoice);
+router.delete("/:invoiceId", deleteInvoice);
 router.post("/:invoiceId/email", emailInvoice);
 router.post("/:invoiceId/whatsapp", whatsappInvoice);
 

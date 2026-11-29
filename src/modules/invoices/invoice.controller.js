@@ -45,6 +45,7 @@ const invoiceResponse = (invoice) => ({
   whatsappDeliveryError: invoice.whatsappDeliveryError,
   pdfUrl: `/api/invoices/${invoice._id}/pdf?preview=true`,
   downloadPdfUrl: `/api/invoices/${invoice._id}/pdf`,
+  delivery: invoiceDeliveryDetails(invoice, invoice._id),
   createdAt: invoice.createdAt,
 });
 
@@ -65,6 +66,34 @@ const escapeHtml = (value) =>
 
 const invoiceFilename = (invoiceNumber) =>
   `invoice-${invoiceNumber.replace(/[^a-zA-Z0-9._-]/g, "_")}.pdf`;
+
+const invoiceDeliveryDetails = (invoice, invoiceId) => {
+  const downloadPdfUrl = `/api/invoices/${invoiceId}/pdf`;
+  const pdf = {
+    filename: invoiceFilename(invoice.invoiceNumber),
+    url: downloadPdfUrl,
+  };
+
+  return {
+    email: {
+      status: invoice.emailStatus,
+      sentAt: invoice.emailSentAt,
+      recipient: invoice.clientEmail || null,
+      error: invoice.emailError,
+      pdf: invoice.emailStatus === "Sent" ? pdf : null,
+    },
+    whatsapp: {
+      status: invoice.whatsappStatus,
+      sentAt: invoice.whatsappSentAt,
+      recipient: invoice.clientPhone || null,
+      messageId: invoice.whatsappMessageId || null,
+      templateName: invoice.whatsappTemplateName || null,
+      deliveryStatus: invoice.whatsappDeliveryStatus || null,
+      error: invoice.whatsappError,
+      pdf: invoice.whatsappStatus === "Sent" ? pdf : null,
+    },
+  };
+};
 
 const invoiceTemplateReviewStatuses = new Set(["PENDING", "IN_REVIEW"]);
 
@@ -470,6 +499,8 @@ export const getInvoiceDashboard = async (req, res) => {
             $push: {
               id: "$_id",
               invoiceNumber: "$invoiceNumber",
+              clientEmail: "$clientEmail",
+              clientPhone: "$clientPhone",
               total: "$total",
               issueDate: "$issueDate",
               emailStatus: "$emailStatus",
@@ -479,6 +510,8 @@ export const getInvoiceDashboard = async (req, res) => {
               whatsappDeliveryStatus: "$whatsappDeliveryStatus",
               whatsappSentAt: "$whatsappSentAt",
               whatsappError: "$whatsappError",
+              whatsappMessageId: "$whatsappMessageId",
+              whatsappTemplateName: "$whatsappTemplateName",
               whatsappDeliveryError: "$whatsappDeliveryError",
               pdfUrl: {
                 $concat: [
@@ -506,6 +539,10 @@ export const getInvoiceDashboard = async (req, res) => {
     const clients = new Map();
     for (const group of groups) {
       addInvoiceGroupTotals(summary, group);
+      const invoices = group.invoices.map((invoice) => ({
+        ...invoice,
+        delivery: invoiceDeliveryDetails(invoice, invoice.id),
+      }));
       let monthly = months.get(group._id.month);
       if (!monthly) {
         monthly = { month: group._id.month, ...createInvoiceTotals(), clients: [] };
@@ -520,7 +557,7 @@ export const getInvoiceDashboard = async (req, res) => {
         totalAmount: group.totalAmount,
         email: channelTotalsFromGroup(group, "email"),
         whatsapp: channelTotalsFromGroup(group, "whatsapp"),
-        invoices: group.invoices,
+        invoices,
       };
       monthly.clients.push(monthClient);
 
@@ -542,7 +579,7 @@ export const getInvoiceDashboard = async (req, res) => {
         totalAmount: group.totalAmount,
         email: monthClient.email,
         whatsapp: monthClient.whatsapp,
-        invoices: group.invoices,
+        invoices,
       });
     }
 
@@ -572,6 +609,29 @@ export const getInvoice = async (req, res) => {
   } catch (error) {
     console.error("Invoice lookup failed:", error.message);
     return res.status(400).json({ success: false, message: "Invalid invoice ID" });
+  }
+};
+
+export const deleteInvoice = async (req, res) => {
+  try {
+    const invoice = await Invoice.findOneAndDelete({
+      _id: req.params.invoiceId,
+      userId: req.user._id,
+    });
+    if (!invoice) {
+      return res.status(404).json({ success: false, message: "Invoice not found" });
+    }
+    return res.status(200).json({
+      success: true,
+      message: "Invoice deleted successfully",
+      data: { id: invoice._id, invoiceNumber: invoice.invoiceNumber },
+    });
+  } catch (error) {
+    if (error.name === "CastError") {
+      return res.status(400).json({ success: false, message: "Invalid invoice ID" });
+    }
+    console.error("Invoice deletion failed:", error.message);
+    return res.status(500).json({ success: false, message: "Invoice deletion failed" });
   }
 };
 
