@@ -635,6 +635,23 @@ export const deleteInvoice = async (req, res) => {
   }
 };
 
+export const deleteAllInvoices = async (req, res) => {
+  try {
+    const result = await Invoice.deleteMany({ userId: req.user._id });
+    return res.status(200).json({
+      success: true,
+      message: "All invoices deleted successfully",
+      deletedCount: result.deletedCount,
+    });
+  } catch (error) {
+    console.error("Bulk invoice deletion failed:", error.message);
+    return res.status(500).json({
+      success: false,
+      message: "Bulk invoice deletion failed",
+    });
+  }
+};
+
 export const downloadInvoicePdf = async (req, res) => {
   try {
     const invoice = await getOwnedInvoice(req.user._id, req.params.invoiceId);
