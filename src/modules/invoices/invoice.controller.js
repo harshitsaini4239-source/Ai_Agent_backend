@@ -89,6 +89,7 @@ const invoiceDeliveryDetails = (invoice, invoiceId) => {
       messageId: invoice.whatsappMessageId || null,
       templateName: invoice.whatsappTemplateName || null,
       deliveryStatus: invoice.whatsappDeliveryStatus || null,
+      deliveryUpdatedAt: invoice.whatsappDeliveryUpdatedAt || null,
       error: invoice.whatsappError,
       pdf: invoice.whatsappStatus === "Sent" ? pdf : null,
     },
@@ -421,7 +422,7 @@ export const getInvoiceDashboard = async (req, res) => {
   const dateRange = { $gte: start, $lt: end };
 
   try {
-    const groups = await Invoice.aggregate([
+    const groupsPromise = Invoice.aggregate([
       {
         $match: {
           userId: req.user._id,
@@ -499,6 +500,8 @@ export const getInvoiceDashboard = async (req, res) => {
             $push: {
               id: "$_id",
               invoiceNumber: "$invoiceNumber",
+              clientName: "$clientName",
+              clientAddress: "$clientAddress",
               clientEmail: "$clientEmail",
               clientPhone: "$clientPhone",
               total: "$total",
@@ -508,6 +511,7 @@ export const getInvoiceDashboard = async (req, res) => {
               emailError: "$emailError",
               whatsappStatus: "$whatsappStatus",
               whatsappDeliveryStatus: "$whatsappDeliveryStatus",
+              whatsappDeliveryUpdatedAt: "$whatsappDeliveryUpdatedAt",
               whatsappSentAt: "$whatsappSentAt",
               whatsappError: "$whatsappError",
               whatsappMessageId: "$whatsappMessageId",
@@ -532,6 +536,16 @@ export const getInvoiceDashboard = async (req, res) => {
         },
       },
       { $sort: { "_id.month": -1, "_id.clientName": 1 } },
+    ]);
+    const whatsappSendsPromise = Invoice.find({
+      userId: req.user._id,
+      whatsappSentAt: dateRange,
+    })
+      .sort({ whatsappSentAt: -1, _id: -1 })
+      .lean();
+    const [groups, whatsappSends] = await Promise.all([
+      groupsPromise,
+      whatsappSendsPromise,
     ]);
 
     const summary = createInvoiceTotals();
@@ -589,6 +603,7 @@ export const getInvoiceDashboard = async (req, res) => {
       summary,
       months: [...months.values()],
       clients: [...clients.values()],
+      whatsappSends: whatsappSends.map(invoiceResponse),
     });
   } catch (error) {
     console.error("Invoice dashboard lookup failed:", error.message);
